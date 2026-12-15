@@ -115,7 +115,7 @@ public sealed class ParaExplorerView : UserControl
         }
     }
 
-    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.Invoke(() => Render(snap));
+    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.BeginInvoke(() => Render(snap));
 
     private void CreateNewItem()
     {

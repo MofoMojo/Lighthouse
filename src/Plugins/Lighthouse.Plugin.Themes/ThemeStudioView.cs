@@ -202,7 +202,7 @@ public sealed class ThemeStudioView : UserControl
         RenderGalleries();
     }
 
-    private void OnThemeChanged(AppTheme _) => Dispatcher.Invoke(RenderGalleries);
+    private void OnThemeChanged(AppTheme _) => Dispatcher.BeginInvoke(RenderGalleries);
 
     private void UpdateHueReadoutOnly()
     {

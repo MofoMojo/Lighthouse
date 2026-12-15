@@ -298,16 +298,16 @@ public sealed class MainWindow : Window
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.8) };
         _toastTimer.Tick += (_, _) => { _toastBanner.Visibility = Visibility.Collapsed; _toastTimer.Stop(); };
 
-        // Wire Event Bus
-        _events.VaultChanged += snap => Dispatcher.Invoke(() => RenderSidebar(snap));
-        _events.ActiveVaultSwitched += _ => Dispatcher.Invoke(() =>
+        // Wire Event Bus (non-blocking BeginInvoke prevents background FileSystemWatcher threads from deadlocking the UI)
+        _events.VaultChanged += snap => Dispatcher.BeginInvoke(() => RenderSidebar(snap));
+        _events.ActiveVaultSwitched += _ => Dispatcher.BeginInvoke(() =>
         {
             RefreshVaultSwitcher();
             NavigateTo(_activeViewId);
         });
-        _events.NavigateRequested += (id, param) => Dispatcher.Invoke(() => NavigateTo(id, param));
-        _events.ToastRequested += msg => Dispatcher.Invoke(() => ShowToast(msg));
-        _host.PluginsChanged += () => Dispatcher.Invoke(() =>
+        _events.NavigateRequested += (id, param) => Dispatcher.BeginInvoke(() => NavigateTo(id, param));
+        _events.ToastRequested += msg => Dispatcher.BeginInvoke(() => ShowToast(msg));
+        _host.PluginsChanged += () => Dispatcher.BeginInvoke(() =>
         {
             RenderSidebar(_vault.CurrentSnapshot);
             if (!_host.Views.Any(v => v.Id.Equals(_activeViewId, StringComparison.OrdinalIgnoreCase)))

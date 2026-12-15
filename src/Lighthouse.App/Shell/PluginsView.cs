@@ -30,7 +30,7 @@ public sealed class PluginsView : UserControl
         Render();
     }
 
-    private void OnPluginsChanged() => Dispatcher.Invoke(Render);
+    private void OnPluginsChanged() => Dispatcher.BeginInvoke(Render);
 
     private void Render()
     {

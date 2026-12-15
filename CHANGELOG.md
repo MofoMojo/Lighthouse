@@ -5,6 +5,7 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **UI Hardlock / Deadlock on File Saves & Bookmark Collapses**: Fixed a classic lock-ordering deadlock where `VaultService.RefreshIndex()` published `VaultChanged` while still holding `_syncLock` and UI views handled it with blocking `Dispatcher.Invoke(...)`. Now `_syncLock` is released before publishing events and all 14 UI event handlers across the shell and plugins use non-blocking `Dispatcher.BeginInvoke(...)`.
 - **Crash on Deleting/Archiving Folders in OneDrive Vaults**: Paused `FileSystemWatcher` during mutations and added retry-with-backoff `SafeDeleteDirectory` / `SafeMoveDirectory` in `VaultService` and `BookmarkStore` (plus a global `DispatcherUnhandledException` guard) so transient OneDrive/Windows file locks never crash Lighthouse.
 
 ### Added

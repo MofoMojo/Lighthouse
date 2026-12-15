@@ -133,7 +133,7 @@ public sealed class MindMapperPluginView : UserControl
         Unloaded += (_, _) => _host.Events.VaultChanged -= OnVaultChanged;
     }
 
-    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.Invoke(RefreshFilePicker);
+    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.BeginInvoke(RefreshFilePicker);
 
     private void WireCanvasEvents()
     {

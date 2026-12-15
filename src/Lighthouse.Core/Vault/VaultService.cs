@@ -155,11 +155,12 @@ public sealed class VaultService : IDisposable
 
     public VaultSnapshot RefreshIndex()
     {
+        VaultSnapshot snap;
         lock (_syncLock)
         {
             var root = ActiveVault.RootPath;
             var config = LoadVaultConfig(root);
-            var snap = new VaultSnapshot
+            snap = new VaultSnapshot
             {
                 Vault = ActiveVault,
                 Config = config,
@@ -265,9 +266,11 @@ public sealed class VaultService : IDisposable
             snap.Archives = snap.Archives.OrderByDescending(a => a.LastModified).ToList();
 
             CurrentSnapshot = snap;
-            _eventBus.PublishVaultChanged(snap);
-            return snap;
         }
+
+        // Publish OUTSIDE _syncLock so UI handlers can never deadlock with background FileSystemWatcher refreshes
+        _eventBus.PublishVaultChanged(snap);
+        return snap;
     }
 
     public void EnsureVaultScaffold(VaultEntry vault, bool seedStarterContent)
@@ -1004,7 +1007,7 @@ public sealed class VaultService : IDisposable
             if (_suppressWatcher) return;
             if (e.FullPath.Contains("\\.git\\", StringComparison.OrdinalIgnoreCase)) return;
             _debounceTimer?.Dispose();
-            _debounceTimer = new Timer(_ => RefreshIndex(), null, 350, Timeout.Infinite);
+            _debounceTimer = new Timer(_ => { try { RefreshIndex(); } catch { } }, null, 350, Timeout.Infinite);
         };
         _watcher.Changed += handler;
         _watcher.Created += handler;

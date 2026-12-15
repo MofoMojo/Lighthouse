@@ -97,7 +97,7 @@ public sealed class InboxView : UserControl
         Render(_host.Vault.CurrentSnapshot);
     }
 
-    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.Invoke(() => Render(snap));
+    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.BeginInvoke(() => Render(snap));
 
     private void SubmitCapture()
     {

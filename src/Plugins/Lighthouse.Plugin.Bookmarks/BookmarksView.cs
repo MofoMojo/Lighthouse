@@ -98,7 +98,7 @@ public sealed class BookmarksView : UserControl
             ?? _rootFolder;
     }
 
-    private void OnVaultChanged(VaultSnapshot _) => Dispatcher.Invoke(Reload);
+    private void OnVaultChanged(VaultSnapshot _) => Dispatcher.BeginInvoke(Reload);
 
     private void Reload()
     {
