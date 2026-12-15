@@ -4,13 +4,24 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Drag Bookmark Folders Into & Out of Folders**: Dragging a bookmark folder onto the **middle 50%** of another capsule (or onto a subfolder chip) nests it inside that folder (cycle-safe); top/bottom 25% shows the insertion bar for before/after reordering. Move folders **out** effortlessly by dropping onto the open board background, onto a parent Breadcrumb, clicking **`↖`** on a nested capsule header, or right-clicking any subfolder chip (**↖ Move Out to Parent** / **📁 Move to Folder…**).
+
+### Fixed
+- **Explicit Starter Seeding in Non-Empty Vaults**: `Seed Starter Examples…` now restores any missing starter items (`Core Responsibilities` area, `Set Up Lighthouse Workflow` project, and starter Inbox items) even when other projects already exist in `10_Projects/`, without duplicating existing starter entries.
+
 ## [0.1.6] — 2026-12-15
 
 ### Changed
+- **Impact-Aware Delete Confirmations**: Deleting a PARA Project, Area, Resource, or Bookmark Folder now displays a clear breakdown of everything affected (open/completed tasks, mind maps, attachments, nested subfolders, and any linked Projects that will become unlinked when deleting an Area).
+- **PARA Detail Card Header Layout**: Moved the action buttons (`New Mind Map`, `Rename`, `Edit Markdown`, `VS Code`, `Archive`, `Delete`) onto their own row directly below the title and file path so long Area, Project, and Resource names display cleanly on a single line.
+- **Top Bar & Starter Seeding Polish**: Replaced the tiny `⌘` Command Palette icon with a clear **`🔍 Commands`** button, and added a themed confirmation dialog before **Seed Starter Examples** runs to prevent accidental seeding.
 - **Dynamic `@Context` Discovery & Active-Only Filter Pills**: **⚡ Next Actions** now displays only `@context` filter pills that actually have open tasks (with live task counts, auto-resetting to `All` when empty), dropdowns auto-discover any custom `@context` typed on tasks or inbox items, and **`☰` → `🏷 Manage @Contexts…`** lets you edit your vault's saved default contexts directly in the UI.
 - **PARA Hierarchy Ordering (`Areas → Projects`)**: Listed **🌱 Areas** above **📁 Projects** in the sidebar and PARA Explorer tabs, and added a clickable **Projects in this Area** section on each Area's detail card for direct hierarchy drill-down.
 
 ### Added
+- **Bookmarks Collapse All / Expand All**: Added **`▸ Collapse All`** and **`▾ Expand All`** buttons to the Bookmarks bar, persisting `collapsed:` across all folders in `_bookmarks/**/_links.md`.
+- **Rename PARA Areas, Projects & Resources (`✎ Rename`)**: Added a `✎ Rename` button on PARA detail cards that updates the Markdown `title:` frontmatter, safely renames the backing folder or `.md` file to match the new slug, and automatically updates `area:` references in any linked Projects when an Area is renamed.
 - **Delete Mind Maps (with Confirmation & Undo)**: Added a `✕` delete button next to each linked mind map on PARA Project/Area cards and a **🗑 Delete** button in MindMapper's toolbar, backed by `VaultService.DeleteFileWithUndo`.
 - **Assign / Move Tasks to PARA Areas or Projects**: When the PARA plugin is enabled, both the **Edit Task (`✎`)** dialog and **GTD Clarify Wizard** let you associate or move any task directly into a **🌱 Area** (no Project required), a **📁 Project**, or `(Standalone List)` with full Undo support, and Area-linked tasks now display a `🌱 Area` badge in Next Actions.
 - **Directional Drop Insertion Bars for Bookmark Folders**: Dragging a bookmark folder capsule now dims the dragged capsule and displays a bold top or bottom accent insertion bar on target capsules to show exact **before / after** placement (distinct from the full-border glow when dropping an individual link inside a folder).

@@ -298,7 +298,7 @@ public sealed class VaultService : IDisposable
         return snap;
     }
 
-    public void EnsureVaultScaffold(VaultEntry vault, bool seedStarterContent)
+    public void EnsureVaultScaffold(VaultEntry vault, bool seedStarterContent, bool forceSeed = false)
     {
         var root = vault.RootPath;
         Directory.CreateDirectory(root);
@@ -326,39 +326,52 @@ public sealed class VaultService : IDisposable
         EnsureFile(Path.Combine(root, "_lists", "someday-maybe.md"), "# Someday / Maybe\n\n## Someday / Maybe\n\n");
         EnsureFile(Path.Combine(root, "_lists", "calendar.md"), "# Calendar\n\n## Calendar\n\n");
 
-        if (seedStarterContent && Directory.GetDirectories(Path.Combine(root, "10_Projects")).Length == 0)
+        if (seedStarterContent && (forceSeed || Directory.GetDirectories(Path.Combine(root, "10_Projects")).Length == 0))
         {
             var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var nextWeek = DateOnly.FromDateTime(DateTime.Today.AddDays(7)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-            File.AppendAllText(GetInboxFilePath(root),
-                $"- [ ] Brainstorm my top 3 active projects for this quarter captured:{today}\n" +
-                $"- [ ] Link key ongoing email threads to their PARA projects captured:{today}\n");
+            var inboxPath = GetInboxFilePath(root);
+            var existingInbox = File.Exists(inboxPath) ? File.ReadAllText(inboxPath) : string.Empty;
+            var starterInbox1 = $"- [ ] Brainstorm my top 3 active projects for this quarter captured:{today}";
+            var starterInbox2 = $"- [ ] Link key ongoing email threads to their PARA projects captured:{today}";
+            if (!existingInbox.Contains("Brainstorm my top 3 active projects", StringComparison.OrdinalIgnoreCase))
+                File.AppendAllText(inboxPath, (existingInbox.EndsWith('\n') || existingInbox.Length == 0 ? "" : "\n") + starterInbox1 + "\n");
+            if (!existingInbox.Contains("Link key ongoing email threads", StringComparison.OrdinalIgnoreCase))
+                File.AppendAllText(inboxPath, starterInbox2 + "\n");
 
             var starterArea = Path.Combine(root, "20_Areas", "core-responsibilities");
-            Directory.CreateDirectory(starterArea);
-            File.WriteAllText(Path.Combine(starterArea, "_area.md"),
-                $"---\ntitle: Core Responsibilities\ntype: area\nstatus: active\ncreated: {today}\ntags: [work, focus]\n---\n\n" +
-                "## Standards & Focus\nKeep active commitments visible, reviewed weekly, and backed by clear next actions.\n\n" +
-                "## Recurring Rituals\n" +
-                "- [ ] Run GTD Weekly Review @computer time:30m energy:med every:weekly\n");
+            var areaFile = Path.Combine(starterArea, "_area.md");
+            if (!File.Exists(areaFile))
+            {
+                Directory.CreateDirectory(starterArea);
+                File.WriteAllText(areaFile,
+                    $"---\ntitle: Core Responsibilities\ntype: area\nstatus: active\ncreated: {today}\ntags: [work, focus]\n---\n\n" +
+                    "## Standards & Focus\nKeep active commitments visible, reviewed weekly, and backed by clear next actions.\n\n" +
+                    "## Recurring Rituals\n" +
+                    "- [ ] Run GTD Weekly Review @computer time:30m energy:med every:weekly\n");
+            }
 
             var starterProj = Path.Combine(root, "10_Projects", "setup-lighthouse-workflow");
-            Directory.CreateDirectory(starterProj);
-            File.WriteAllText(Path.Combine(starterProj, "_project.md"),
-                $"---\ntitle: Set Up Lighthouse Workflow\ntype: project\nstatus: active\narea: core-responsibilities\ndue: {nextWeek}\ncreated: {today}\ntags: [gtd, para]\n---\n\n" +
-                "## Outcome Vision\nHave my current projects, inbox, and weekly review running smoothly in Markdown.\n\n" +
-                "## Next Actions\n" +
-                $"- [ ] Clarify the items sitting in Inbox @computer time:10m energy:low due:{today}\n" +
-                "- [ ] Add my real active projects (aim for 10-15 max) @work time:15m energy:med\n\n" +
-                "## Waiting For\n\n" +
-                "## Notes & Links\n");
+            var projFile = Path.Combine(starterProj, "_project.md");
+            if (!File.Exists(projFile))
+            {
+                Directory.CreateDirectory(starterProj);
+                File.WriteAllText(projFile,
+                    $"---\ntitle: Set Up Lighthouse Workflow\ntype: project\nstatus: active\narea: core-responsibilities\ndue: {nextWeek}\ncreated: {today}\ntags: [gtd, para]\n---\n\n" +
+                    "## Outcome Vision\nHave my current projects, inbox, and weekly review running smoothly in Markdown.\n\n" +
+                    "## Next Actions\n" +
+                    $"- [ ] Clarify the items sitting in Inbox @computer time:10m energy:low due:{today}\n" +
+                    "- [ ] Add my real active projects (aim for 10-15 max) @work time:15m energy:med\n\n" +
+                    "## Waiting For\n\n" +
+                    "## Notes & Links\n");
+            }
         }
     }
 
     public void SeedStarterContentIntoActiveVault()
     {
-        WithSuppressedWatcher(() => EnsureVaultScaffold(ActiveVault, seedStarterContent: true));
+        WithSuppressedWatcher(() => EnsureVaultScaffold(ActiveVault, seedStarterContent: true, forceSeed: true));
         RefreshIndex();
         _eventBus.PublishToast("Starter example items seeded!");
     }
@@ -752,6 +765,80 @@ public sealed class VaultService : IDisposable
         });
         RefreshIndex();
         _eventBus.PublishToast($"Deleted: {item.Title}");
+    }
+
+    public ParaItem? RenameParaItem(ParaItem item, string newTitle)
+    {
+        var trimmed = newTitle.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)) return null;
+
+        var oldSlug = item.Slug;
+        var newBaseSlug = MarkdownParser.Slugify(trimmed);
+        string updatedFilePath = item.FilePath;
+
+        WithSuppressedWatcher(() =>
+        {
+            // 1. Update title in frontmatter
+            if (File.Exists(item.FilePath))
+            {
+                var doc = MarkdownParser.ParseFrontmatter(File.ReadAllText(item.FilePath));
+                doc.Frontmatter["title"] = trimmed;
+                File.WriteAllText(item.FilePath, MarkdownParser.WriteFrontmatter(doc.Frontmatter, doc.Tags, doc.Body));
+            }
+
+            var isFolderBacked =
+                item.Category is ParaCategory.Projects or ParaCategory.Areas ||
+                (item.Category == ParaCategory.Archives && item.ArchivedFrom is ParaCategory.Projects or ParaCategory.Areas);
+
+            if (isFolderBacked && !string.IsNullOrWhiteSpace(item.FolderPath) && Directory.Exists(item.FolderPath))
+            {
+                var parentDir = Path.GetDirectoryName(item.FolderPath);
+                if (!string.IsNullOrEmpty(parentDir) && !newBaseSlug.Equals(oldSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    var destSlug = EnsureUniqueFolderSlug(parentDir, newBaseSlug);
+                    var destFolder = Path.Combine(parentDir, destSlug);
+                    SafeMoveDirectory(item.FolderPath, destFolder);
+                    updatedFilePath = Path.Combine(destFolder, Path.GetFileName(item.FilePath));
+
+                    // If an active Area was renamed, update area: <slug> references in all Projects
+                    if (item.Category == ParaCategory.Areas)
+                    {
+                        var projectsRoot = Path.Combine(ActiveVault.RootPath, "10_Projects");
+                        if (Directory.Exists(projectsRoot))
+                        {
+                            foreach (var pDir in Directory.GetDirectories(projectsRoot))
+                            {
+                                var pFile = Path.Combine(pDir, "_project.md");
+                                if (!File.Exists(pFile)) continue;
+                                var pDoc = MarkdownParser.ParseFrontmatter(File.ReadAllText(pFile));
+                                if (pDoc.Frontmatter.TryGetValue("area", out var refSlug) &&
+                                    refSlug.Equals(oldSlug, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    pDoc.Frontmatter["area"] = destSlug;
+                                    File.WriteAllText(pFile, MarkdownParser.WriteFrontmatter(pDoc.Frontmatter, pDoc.Tags, pDoc.Body));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath))
+            {
+                var parentDir = Path.GetDirectoryName(item.FilePath);
+                if (!string.IsNullOrEmpty(parentDir) && !newBaseSlug.Equals(oldSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    var destSlug = EnsureUniqueFileSlug(parentDir, newBaseSlug, ".md");
+                    var destFile = Path.Combine(parentDir, destSlug + ".md");
+                    File.Move(item.FilePath, destFile);
+                    updatedFilePath = destFile;
+                }
+            }
+        });
+
+        var snap = RefreshIndex();
+        _eventBus.PublishToast($"Renamed to: {trimmed}");
+        return snap.Projects.Concat(snap.Areas).Concat(snap.Resources).Concat(snap.Archives)
+            .FirstOrDefault(i => i.FilePath.Equals(updatedFilePath, StringComparison.OrdinalIgnoreCase));
     }
 
     public LinkRef AttachFileToFolder(string targetFolder, string sourceFilePath)

@@ -69,7 +69,46 @@ public sealed class BookmarksView : UserControl
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = _boardPanel
+            Content = _boardPanel,
+            AllowDrop = true,
+            Background = Brushes.Transparent
+        };
+        _boardScroll.DragOver += (_, e) =>
+        {
+            if (e.Handled) return;
+            if (e.Data.GetDataPresent(typeof(BookmarkFolder)) || e.Data.GetDataPresent(typeof(BookmarkItem)))
+            {
+                e.Effects = DragDropEffects.Move;
+                e.Handled = true;
+            }
+        };
+        _boardScroll.Drop += (_, e) =>
+        {
+            if (e.Handled) return;
+            var focusedTarget = GetFocusedFolder();
+            if (e.Data.GetData(typeof(BookmarkFolder)) is BookmarkFolder draggedFolder)
+            {
+                e.Handled = true;
+                if (draggedFolder.FullPath.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase)) return;
+                var moved = BookmarkStore.MoveFolder(draggedFolder.FullPath, focusedTarget.FullPath);
+                if (moved != null)
+                {
+                    _host.Vault.RefreshIndex();
+                    var destName = string.IsNullOrEmpty(focusedTarget.RelativePath) ? "All Bookmarks" : focusedTarget.Name;
+                    _host.ShowToast($"Moved folder \"{draggedFolder.Name}\" → {destName}");
+                }
+            }
+            else if (e.Data.GetData(typeof(BookmarkItem)) is BookmarkItem draggedLink)
+            {
+                e.Handled = true;
+                var srcDir = Path.GetDirectoryName(draggedLink.FilePath) ?? string.Empty;
+                if (!srcDir.Equals(focusedTarget.FullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    BookmarkStore.MoveBookmark(draggedLink, focusedTarget.FullPath);
+                    _host.Vault.RefreshIndex();
+                    _host.ShowToast($"Moved \"{draggedLink.Name}\" → {(string.IsNullOrEmpty(focusedTarget.RelativePath) ? "Bookmarks Bar" : focusedTarget.Name)}");
+                }
+            }
         };
         _boardScroll.SizeChanged += (_, _) =>
         {
@@ -198,6 +237,26 @@ public sealed class BookmarksView : UserControl
     {
         _globalViewBar.Children.Clear();
 
+        var collapseAllBtn = UiKit.SecondaryButton("▸ Collapse All", (_, _) =>
+        {
+            BookmarkStore.SetAllFoldersCollapsed(_rootFolder, collapsed: true);
+            _host.Vault.RefreshIndex();
+            _host.ShowToast("Collapsed all bookmark folders");
+        }, new Thickness(0, 0, 4, 0));
+        collapseAllBtn.Padding = new Thickness(8, 4, 8, 4);
+        collapseAllBtn.FontSize = 11.5;
+        _globalViewBar.Children.Add(collapseAllBtn);
+
+        var expandAllBtn = UiKit.SecondaryButton("▾ Expand All", (_, _) =>
+        {
+            BookmarkStore.SetAllFoldersCollapsed(_rootFolder, collapsed: false);
+            _host.Vault.RefreshIndex();
+            _host.ShowToast("Expanded all bookmark folders");
+        }, new Thickness(0, 0, 12, 0));
+        expandAllBtn.Padding = new Thickness(8, 4, 8, 4);
+        expandAllBtn.FontSize = 11.5;
+        _globalViewBar.Children.Add(expandAllBtn);
+
         // Board Columns Picker (Auto, 1..6)
         var colLbl = new TextBlock
         {
@@ -268,15 +327,18 @@ public sealed class BookmarksView : UserControl
 
         void AddCrumb(string label, string? targetPath, bool isCurrent)
         {
+            var resolvedTarget = targetPath ?? _rootFolder.FullPath;
             var btn = new Button
             {
                 Content = label,
                 Padding = new Thickness(8, 3, 8, 3),
                 FontSize = 12.5,
                 FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Normal,
-                BorderThickness = new Thickness(0),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Brushes.Transparent,
                 Background = Brushes.Transparent,
-                Cursor = isCurrent ? Cursors.Arrow : Cursors.Hand
+                Cursor = isCurrent ? Cursors.Arrow : Cursors.Hand,
+                ToolTip = isCurrent ? label : $"Click to open · Drop a folder or link here to move it into {label}"
             };
             btn.SetResourceReference(Control.ForegroundProperty, isCurrent ? "AccentBrush" : "TextMutedBrush");
             if (!isCurrent)
@@ -285,6 +347,41 @@ public sealed class BookmarksView : UserControl
                 {
                     _focusedFolderPath = targetPath;
                     RenderBoard();
+                };
+
+                // Allow dropping a folder or bookmark onto any parent breadcrumb to move it OUT of the current folder!
+                btn.AllowDrop = true;
+                btn.DragOver += (_, e) =>
+                {
+                    if (e.Data.GetDataPresent(typeof(BookmarkItem)) || e.Data.GetDataPresent(typeof(BookmarkFolder)))
+                    {
+                        e.Effects = DragDropEffects.Move;
+                        btn.SetResourceReference(Control.BorderBrushProperty, "AccentBrush");
+                        e.Handled = true;
+                    }
+                };
+                btn.DragLeave += (_, _) => btn.BorderBrush = Brushes.Transparent;
+                btn.Drop += (_, e) =>
+                {
+                    btn.BorderBrush = Brushes.Transparent;
+                    if (e.Data.GetData(typeof(BookmarkItem)) is BookmarkItem link)
+                    {
+                        e.Handled = true;
+                        BookmarkStore.MoveBookmark(link, resolvedTarget);
+                        _host.Vault.RefreshIndex();
+                        _host.ShowToast($"Moved \"{link.Name}\" → {label}");
+                    }
+                    else if (e.Data.GetData(typeof(BookmarkFolder)) is BookmarkFolder folder)
+                    {
+                        e.Handled = true;
+                        if (folder.FullPath.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase)) return;
+                        var moved = BookmarkStore.MoveFolder(folder.FullPath, resolvedTarget);
+                        if (moved != null)
+                        {
+                            _host.Vault.RefreshIndex();
+                            _host.ShowToast($"Moved folder \"{folder.Name}\" → {label}");
+                        }
+                    }
                 };
             }
             _breadcrumbBar.Children.Add(btn);
@@ -371,6 +468,27 @@ public sealed class BookmarksView : UserControl
 
         if (!isRoot)
         {
+            // If this folder is nested inside another folder (parent != root), offer 1-click "↖ Move Up"
+            var parentDir = Path.GetDirectoryName(folder.FullPath);
+            if (!string.IsNullOrEmpty(parentDir) && !parentDir.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                var grandParent = Path.GetDirectoryName(parentDir);
+                if (!string.IsNullOrEmpty(grandParent))
+                {
+                    controls.Children.Add(MiniHeaderBtn("↖", "Move this folder up one level", (_, _) =>
+                    {
+                        var moved = BookmarkStore.MoveFolder(folder.FullPath, grandParent);
+                        if (moved != null)
+                        {
+                            if (_focusedFolderPath?.Equals(folder.FullPath, StringComparison.OrdinalIgnoreCase) == true)
+                                _focusedFolderPath = moved;
+                            _host.Vault.RefreshIndex();
+                            _host.ShowToast($"Moved \"{folder.Name}\" up one level");
+                        }
+                    }));
+                }
+            }
+
             controls.Children.Add(MiniHeaderBtn("✎", "Rename folder", (_, _) =>
             {
                 var next = ThemedDialog.Prompt(
@@ -390,10 +508,25 @@ public sealed class BookmarksView : UserControl
 
             controls.Children.Add(MiniHeaderBtn("✕", "Delete folder", (_, _) =>
             {
+                var subCount = folder.EnumerateAllFolders().Count() - 1;
+                var msgLines = new List<string> { $"Permanently delete bookmark folder \"{folder.Name}\"?" };
+                if (folder.TotalLinkCount > 0 || subCount > 0)
+                {
+                    msgLines.Add(string.Empty);
+                    msgLines.Add("This will permanently remove:");
+                    if (folder.TotalLinkCount > 0)
+                        msgLines.Add($"• {folder.TotalLinkCount} bookmark link(s)");
+                    if (subCount > 0)
+                    {
+                        var subNames = string.Join(", ", folder.Subfolders.Take(4).Select(s => s.Name));
+                        if (folder.Subfolders.Count > 4) subNames += $", +{folder.Subfolders.Count - 4} more";
+                        msgLines.Add($"• {subCount} nested subfolder(s) ({subNames})");
+                    }
+                }
                 if (ThemedDialog.Confirm(
                     Window.GetWindow(this),
                     "Delete Bookmark Folder",
-                    $"Delete folder \"{folder.Name}\" and all {folder.TotalLinkCount} link(s) inside it?",
+                    string.Join("\n", msgLines),
                     confirmLabel: "Delete Folder",
                     isDanger: true))
                 {
@@ -628,19 +761,28 @@ public sealed class BookmarksView : UserControl
         else
             chip.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
 
+        chip.ToolTip = $"Click to open \"{sub.Name}\" ({sub.TotalLinkCount} link(s)) · Drag onto board or another capsule to move · Right-click for options";
+        chip.ContextMenu = BuildFolderChipContextMenu(sub);
+
         chip.Click += (_, _) =>
         {
             _focusedFolderPath = sub.FullPath;
             RenderBoard();
         };
 
-        // Allow dropping a bookmark directly onto a subfolder chip!
+        // Allow dragging a subfolder chip OUT of its parent onto another capsule or breadcrumb!
+        AttachChipDragSource(chip, sub);
+
+        // Allow dropping a bookmark OR another folder directly onto a subfolder chip!
         chip.AllowDrop = true;
         var targetPath = sub.FullPath;
         var targetName = sub.Name;
         chip.DragOver += (_, e) =>
         {
-            if (e.Data.GetDataPresent(typeof(BookmarkItem)))
+            if (e.Data.GetDataPresent(typeof(BookmarkItem)) ||
+                (e.Data.GetData(typeof(BookmarkFolder)) is BookmarkFolder df &&
+                 !df.FullPath.Equals(targetPath, StringComparison.OrdinalIgnoreCase) &&
+                 !df.FullPath.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase)))
             {
                 e.Effects = DragDropEffects.Move;
                 e.Handled = true;
@@ -659,9 +801,124 @@ public sealed class BookmarksView : UserControl
                     _host.ShowToast($"Moved \"{dragged.Name}\" → {targetName}");
                 }
             }
+            else if (e.Data.GetData(typeof(BookmarkFolder)) is BookmarkFolder draggedFolder)
+            {
+                e.Handled = true;
+                if (draggedFolder.FullPath.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase)) return;
+                var moved = BookmarkStore.MoveFolder(draggedFolder.FullPath, targetPath);
+                if (moved != null)
+                {
+                    _host.Vault.RefreshIndex();
+                    _host.ShowToast($"Moved folder \"{draggedFolder.Name}\" inside \"{targetName}\"");
+                }
+            }
         };
 
         return chip;
+    }
+
+    private ContextMenu BuildFolderChipContextMenu(BookmarkFolder folder)
+    {
+        var menu = new ContextMenu();
+
+        var openMi = new MenuItem { Header = "📂 Open Folder" };
+        openMi.Click += (_, _) => { _focusedFolderPath = folder.FullPath; RenderBoard(); };
+        menu.Items.Add(openMi);
+
+        var parentDir = Path.GetDirectoryName(folder.FullPath);
+        var grandParent = !string.IsNullOrEmpty(parentDir) ? Path.GetDirectoryName(parentDir) : null;
+        if (!string.IsNullOrEmpty(grandParent) && !parentDir!.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase))
+        {
+            var upMi = new MenuItem { Header = "↖ Move Out to Parent" };
+            upMi.Click += (_, _) =>
+            {
+                if (BookmarkStore.MoveFolder(folder.FullPath, grandParent) != null)
+                {
+                    _host.Vault.RefreshIndex();
+                    _host.ShowToast($"Moved \"{folder.Name}\" out to parent");
+                }
+            };
+            menu.Items.Add(upMi);
+        }
+
+        var moveToMi = new MenuItem { Header = "📁 Move to Folder…" };
+        moveToMi.Click += (_, _) => ShowMoveFolderDialog(folder);
+        menu.Items.Add(moveToMi);
+
+        var renameMi = new MenuItem { Header = "✎ Rename…" };
+        renameMi.Click += (_, _) =>
+        {
+            var next = ThemedDialog.Prompt(Window.GetWindow(this), "Rename Bookmark Folder", "New folder name", folder.Name, "Folder name...", "Rename");
+            if (!string.IsNullOrWhiteSpace(next) && !next.Equals(folder.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                BookmarkStore.RenameFolder(folder.FullPath, next);
+                _host.Vault.RefreshIndex();
+                _host.ShowToast($"Renamed folder to: {next}");
+            }
+        };
+        menu.Items.Add(renameMi);
+
+        return menu;
+    }
+
+    private void ShowMoveFolderDialog(BookmarkFolder folder)
+    {
+        Window? dlg = null;
+        var sp = new StackPanel();
+        var combo = new ComboBox { Padding = new Thickness(6, 5, 6, 5) };
+        var srcFull = Path.GetFullPath(folder.FullPath).TrimEnd('\\', '/');
+
+        foreach (var candidate in _rootFolder.EnumerateAllFolders())
+        {
+            var candFull = Path.GetFullPath(candidate.FullPath).TrimEnd('\\', '/');
+            if (candFull.Equals(srcFull, StringComparison.OrdinalIgnoreCase)) continue;
+            if (candFull.StartsWith(srcFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+
+            var label = string.IsNullOrEmpty(candidate.RelativePath) ? "🔖 All Bookmarks (Root)" : candidate.RelativePath.Replace('\\', '/');
+            combo.Items.Add(new ComboBoxItem { Content = label, Tag = candidate.FullPath });
+        }
+        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+
+        var field = UiKit.LabeledField($"Move \"{folder.Name}\" into:", combo);
+        field.Margin = new Thickness(0, 0, 0, 14);
+        sp.Children.Add(field);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        row.Children.Add(UiKit.SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        row.Children.Add(UiKit.PrimaryButton("Move Folder", (_, _) =>
+        {
+            if (combo.SelectedItem is ComboBoxItem cbi && cbi.Tag is string destParent)
+            {
+                if (BookmarkStore.MoveFolder(folder.FullPath, destParent) != null)
+                {
+                    _host.Vault.RefreshIndex();
+                    _host.ShowToast($"Moved \"{folder.Name}\"");
+                }
+            }
+            dlg?.Close();
+        }));
+        sp.Children.Add(row);
+
+        dlg = ThemedDialog.CreateModal(Window.GetWindow(this), "Move Bookmark Folder", sp, width: 420);
+        dlg.ShowDialog();
+    }
+
+    private static void AttachChipDragSource(Button chip, BookmarkFolder folder)
+    {
+        Point? dragStart = null;
+        chip.PreviewMouseLeftButtonDown += (_, e) => dragStart = e.GetPosition(chip);
+        chip.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || dragStart == null) return;
+            var pos = e.GetPosition(chip);
+            if (Math.Abs(pos.X - dragStart.Value.X) > 7 || Math.Abs(pos.Y - dragStart.Value.Y) > 7)
+            {
+                dragStart = null;
+                chip.Opacity = 0.45;
+                try { DragDrop.DoDragDrop(chip, new DataObject(typeof(BookmarkFolder), folder), DragDropEffects.Move); }
+                finally { chip.Opacity = 1.0; }
+            }
+        };
     }
 
     private static void AttachCapsuleDragSource(UIElement element, BookmarkFolder folder, Border visualCapsule)
@@ -730,9 +987,34 @@ public sealed class BookmarksView : UserControl
             {
                 e.Effects = DragDropEffects.Move;
                 var pos = e.GetPosition(outerHost);
-                var insertAfter = pos.Y >= outerHost.ActualHeight / 2.0;
-                topInsertBar.Visibility = insertAfter ? Visibility.Collapsed : Visibility.Visible;
-                bottomInsertBar.Visibility = insertAfter ? Visibility.Visible : Visibility.Collapsed;
+                var h = Math.Max(1.0, outerHost.ActualHeight);
+                var canNestInside = !draggedFolder.FullPath.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase);
+
+                if (canNestInside && pos.Y >= h * 0.25 && pos.Y <= h * 0.75)
+                {
+                    // Middle 50%: nest dragged folder INSIDE this target folder
+                    topInsertBar.Visibility = Visibility.Collapsed;
+                    bottomInsertBar.Visibility = Visibility.Collapsed;
+                    capsule.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                    capsule.BorderThickness = new Thickness(2.4);
+                }
+                else
+                {
+                    // Top 25% = insert before, Bottom 25% = insert after
+                    var insertAfter = pos.Y >= h * 0.5;
+                    topInsertBar.Visibility = insertAfter ? Visibility.Collapsed : Visibility.Visible;
+                    bottomInsertBar.Visibility = insertAfter ? Visibility.Visible : Visibility.Collapsed;
+                    if (!string.IsNullOrWhiteSpace(originalColorHex))
+                    {
+                        capsule.BorderBrush = BrushFromHex(originalColorHex);
+                        capsule.BorderThickness = new Thickness(1.8);
+                    }
+                    else
+                    {
+                        capsule.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+                        capsule.BorderThickness = new Thickness(1);
+                    }
+                }
                 e.Handled = true;
             }
         };
@@ -740,7 +1022,9 @@ public sealed class BookmarksView : UserControl
         outerHost.Drop += (_, e) =>
         {
             var pos = e.GetPosition(outerHost);
-            var insertAfter = pos.Y >= outerHost.ActualHeight / 2.0;
+            var h = Math.Max(1.0, outerHost.ActualHeight);
+            var isMiddleNest = pos.Y >= h * 0.25 && pos.Y <= h * 0.75;
+            var insertAfter = pos.Y >= h * 0.5;
             ResetVisuals();
 
             if (e.Data.GetData(typeof(BookmarkItem)) is BookmarkItem draggedLink)
@@ -757,7 +1041,20 @@ public sealed class BookmarksView : UserControl
             else if (e.Data.GetData(typeof(BookmarkFolder)) is BookmarkFolder draggedFolder)
             {
                 e.Handled = true;
-                if (!draggedFolder.FullPath.Equals(targetFolderPath, StringComparison.OrdinalIgnoreCase))
+                if (draggedFolder.FullPath.Equals(targetFolderPath, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                var isRootDragged = draggedFolder.FullPath.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase);
+                if (isMiddleNest && !isRootDragged)
+                {
+                    var moved = BookmarkStore.MoveFolder(draggedFolder.FullPath, targetFolderPath);
+                    if (moved != null)
+                    {
+                        _host.Vault.RefreshIndex();
+                        _host.ShowToast($"Moved folder \"{draggedFolder.Name}\" inside \"{displayName}\"");
+                    }
+                }
+                else
                 {
                     BookmarkStore.ReorderCapsules(_displayedCapsuleFolders, draggedFolder.FullPath, targetFolderPath, insertAfter);
                     _host.Vault.RefreshIndex();

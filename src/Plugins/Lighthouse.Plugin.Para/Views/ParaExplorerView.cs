@@ -258,10 +258,17 @@ public sealed class ParaExplorerView : UserControl
         var item = _selected;
         var sp = new StackPanel();
 
-        // Top action bar
-        var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-        var btns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        DockPanel.SetDock(btns, Dock.Right);
+        // Full-width Title + Path first so long Area/Project/Resource names never bunch up
+        var heading = new TextBlock { Text = item.Title, FontSize = 19, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 3) };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        sp.Children.Add(heading);
+
+        var pathTb = new TextBlock { Text = item.FilePath, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 10) };
+        pathTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(pathTb);
+
+        // Action bar on its own clean row directly beneath title & path
+        var btns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
 
         // Cross-plugin actions contributed by other plugins (e.g. MindMapper's "New Mind Map")
         var targetKind = item.Category switch
@@ -276,6 +283,21 @@ public sealed class ParaExplorerView : UserControl
             if (act.CanExecute != null && !act.CanExecute(item)) continue;
             btns.Children.Add(UiKit.SecondaryButton($"{act.Icon} {act.Label}", (_, _) => act.Execute(item), new Thickness(0, 0, 6, 4)));
         }
+
+        btns.Children.Add(UiKit.SecondaryButton("✎ Rename", (_, _) =>
+        {
+            var next = ThemedDialog.Prompt(
+                Window.GetWindow(this),
+                $"Rename {item.Category}",
+                "New name (updates title & folder/file slug)",
+                initialValue: item.Title,
+                placeholder: "Enter new name...",
+                confirmLabel: "Rename");
+            if (!string.IsNullOrWhiteSpace(next) && !next.Equals(item.Title, StringComparison.Ordinal))
+            {
+                _selected = _host.Vault.RenameParaItem(item, next);
+            }
+        }, new Thickness(0, 0, 6, 4)));
 
         btns.Children.Add(UiKit.SecondaryButton(_editRawMarkdown ? "Visual View" : "Edit Markdown", (_, _) =>
         {
@@ -292,11 +314,12 @@ public sealed class ParaExplorerView : UserControl
 
         var delBtn = UiKit.SecondaryButton("🗑 Delete", (_, _) =>
         {
+            var impact = BuildDeleteImpactSummary(item);
             if (ThemedDialog.Confirm(
                 Window.GetWindow(this),
-                "Delete PARA Item",
-                $"Permanently delete \"{item.Title}\" and its local files from this vault?",
-                confirmLabel: "Delete",
+                $"Delete {item.Category}",
+                impact,
+                confirmLabel: "Delete Permanently",
                 isDanger: true))
             {
                 _selected = null;
@@ -306,16 +329,7 @@ public sealed class ParaExplorerView : UserControl
         delBtn.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#DC2626"));
         btns.Children.Add(delBtn);
 
-        topRow.Children.Add(btns);
-
-        var heading = new TextBlock { Text = item.Title, FontSize = 18, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap };
-        heading.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        topRow.Children.Add(heading);
-        sp.Children.Add(topRow);
-
-        var pathTb = new TextBlock { Text = item.FilePath, FontSize = 11, Margin = new Thickness(0, 0, 0, 12) };
-        pathTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-        sp.Children.Add(pathTb);
+        sp.Children.Add(btns);
 
         if (_editRawMarkdown)
         {
@@ -627,5 +641,46 @@ public sealed class ParaExplorerView : UserControl
         sp.Children.Add(attachWrap);
 
         _detailHost.Child = sp;
+    }
+
+    private string BuildDeleteImpactSummary(ParaItem item)
+    {
+        var lines = new List<string>
+        {
+            $"Permanently delete \"{item.Title}\"?"
+        };
+
+        var details = new List<string>();
+        if (item.OpenTaskCount > 0 || item.CompletedTaskCount > 0)
+            details.Add($"• {item.OpenTaskCount} open task(s) and {item.CompletedTaskCount} completed task(s)");
+        if (item.MindMapPaths.Count > 0)
+            details.Add($"• {item.MindMapPaths.Count} mind map(s)");
+        if (item.AttachmentPaths.Count > 0)
+            details.Add($"• {item.AttachmentPaths.Count} attached file(s)");
+
+        if (details.Count > 0)
+        {
+            lines.Add(string.Empty);
+            lines.Add("This will permanently remove:");
+            lines.AddRange(details);
+        }
+
+        if (item.Category == ParaCategory.Areas)
+        {
+            var linkedProjects = _host.Vault.CurrentSnapshot.Projects
+                .Where(p => string.Equals(p.AreaSlug, item.Slug, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (linkedProjects.Count > 0)
+            {
+                var names = string.Join(", ", linkedProjects.Take(4).Select(p => $"\"{p.Title}\""));
+                if (linkedProjects.Count > 4) names += $", +{linkedProjects.Count - 4} more";
+                lines.Add(string.Empty);
+                lines.Add($"⚠ {linkedProjects.Count} active project(s) are linked to this Area ({names}). Those projects will NOT be deleted, but will become unlinked.");
+            }
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("Tip: You can press Ctrl+Z right after to undo.");
+        return string.Join("\n", lines);
     }
 }

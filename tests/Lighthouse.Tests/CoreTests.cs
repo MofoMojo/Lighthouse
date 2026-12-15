@@ -199,6 +199,13 @@ public sealed class CoreTests : IDisposable
         var afterMove = BookmarkStore.LoadTree(vaultRoot);
         Assert.Single(afterMove.Links);
         Assert.Empty(afterMove.Subfolders[0].Subfolders[0].Links);
+
+        // Move folder OUT of Dev to Root, and cycle-guard self/descendant moves
+        var movedOut = BookmarkStore.MoveFolder(dotnetDir, rootDir);
+        Assert.NotNull(movedOut);
+        var afterFolderMove = BookmarkStore.LoadTree(vaultRoot);
+        Assert.Equal(2, afterFolderMove.Subfolders.Count);
+        Assert.Null(BookmarkStore.MoveFolder(movedOut!, movedOut!));
     }
 
     [Fact]
@@ -314,6 +321,14 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(new DateOnly(2027, 1, 15), updatedProj.DueDate);
         Assert.Equal("v2.0 live with passing tests and release notes.", updatedProj.Outcome);
         Assert.Single(updatedProj.Tasks);
+
+        // Rename Area -> renames folder, updates frontmatter, and updates linked Project's area slug!
+        var renamedArea = vault.RenameParaItem(area, "Knowledge Lead");
+        Assert.NotNull(renamedArea);
+        Assert.Equal("Knowledge Lead", renamedArea!.Title);
+        Assert.Equal("knowledge-lead", renamedArea.Slug);
+        Assert.True(Directory.Exists(renamedArea.FolderPath));
+        Assert.Equal("knowledge-lead", vault.CurrentSnapshot.Projects.Single().AreaSlug);
     }
 
     [Fact]

@@ -130,7 +130,7 @@ public sealed class MainWindow : Window
             Id = "core.seed-starter",
             Title = "Seed Starter Example Items into Active Vault",
             Category = "Core",
-            Execute = () => _vault.SeedStarterContentIntoActiveVault()
+            Execute = ConfirmAndSeedStarter
         });
 
         // Load Built-in Plugins + External DLL Plugins from /plugins
@@ -198,7 +198,7 @@ public sealed class MainWindow : Window
         capBtn.BorderThickness = new Thickness(0);
         capBtn.FontWeight = FontWeights.SemiBold;
         rightBar.Children.Add(capBtn);
-        rightBar.Children.Add(HeaderBtn("⌘", (_, _) => OpenCommandPalette(), "Command Palette (Ctrl+K)"));
+        rightBar.Children.Add(HeaderBtn("🔍 Commands", (_, _) => OpenCommandPalette(), "Command Palette (Ctrl+K)"));
 
         // Visual separator before window controls
         var sep = new Border { Width = 1, Height = 20, Margin = new Thickness(10, 0, 4, 0) };
@@ -345,6 +345,19 @@ public sealed class MainWindow : Window
     {
         if (!_vault.UndoLastAction())
             ShowToast("Nothing to undo");
+    }
+
+    private void ConfirmAndSeedStarter()
+    {
+        if (ThemedDialog.Confirm(
+            this,
+            "Seed Starter Examples",
+            $"Add sample starter items (Core Responsibilities area, Set Up Lighthouse Workflow project, and 2 Inbox items) into \"{_vault.ActiveVault.Name}\"?",
+            confirmLabel: "Seed Examples",
+            isDanger: false))
+        {
+            _vault.SeedStarterContentIntoActiveVault();
+        }
     }
 
     private void NavigateTo(string viewId, object? parameter = null)
@@ -516,7 +529,7 @@ public sealed class MainWindow : Window
         AddMenuItem("🏷  Manage @Contexts…", ManageVaultContexts);
         AddMenuItem("📝  Open Vault in VS Code", () => _host.OpenInVsCode(_vault.ActiveVault.RootPath));
         AddMenuItem("🔄  Refresh Vault Index (F5)", () => { _vault.RefreshIndex(); ShowToast("Vault refreshed"); });
-        AddMenuItem("🌱  Seed Starter Examples", () => _vault.SeedStarterContentIntoActiveVault());
+        AddMenuItem("🌱  Seed Starter Examples…", ConfirmAndSeedStarter);
 
         AddDivider();
         AddSectionHeader("APPEARANCE & SYSTEM");

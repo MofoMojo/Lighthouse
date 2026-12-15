@@ -183,6 +183,43 @@ public static partial class BookmarkStore
         return dest;
     }
 
+    public static string? MoveFolder(string sourceFolderPath, string targetParentFolderPath)
+    {
+        if (string.IsNullOrWhiteSpace(sourceFolderPath) || string.IsNullOrWhiteSpace(targetParentFolderPath))
+            return null;
+
+        var srcFull = Path.GetFullPath(sourceFolderPath).TrimEnd('\\', '/');
+        var dstParentFull = Path.GetFullPath(targetParentFolderPath).TrimEnd('\\', '/');
+
+        // Cycle guard: cannot move a folder into itself, its current parent, or one of its own descendants
+        if (srcFull.Equals(dstParentFull, StringComparison.OrdinalIgnoreCase)) return null;
+        if (dstParentFull.StartsWith(srcFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+        var currentParent = Path.GetDirectoryName(srcFull)?.TrimEnd('\\', '/');
+        if (string.Equals(currentParent, dstParentFull, StringComparison.OrdinalIgnoreCase)) return null;
+
+        var folderName = Path.GetFileName(srcFull);
+        var destPath = Path.Combine(dstParentFull, folderName);
+        var n = 2;
+        while (Directory.Exists(destPath))
+            destPath = Path.Combine(dstParentFull, $"{folderName}-{n++}");
+
+        int[] delaysMs = { 40, 100, 200, 350 };
+        for (var i = 0; i <= delaysMs.Length; i++)
+        {
+            try
+            {
+                Directory.Move(srcFull, destPath);
+                return destPath;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (i == delaysMs.Length) return null;
+                Thread.Sleep(delaysMs[i]);
+            }
+        }
+        return null;
+    }
+
     public static void SetFolderMetadata(
         string folderPath,
         string? borderColorHex = null,
@@ -258,6 +295,12 @@ public static partial class BookmarkStore
 
         for (var i = 0; i < list.Count; i++)
             SetFolderMetadata(list[i].FullPath, sortOrder: i);
+    }
+
+    public static void SetAllFoldersCollapsed(BookmarkFolder root, bool collapsed)
+    {
+        foreach (var folder in root.EnumerateAllFolders())
+            SetFolderMetadata(folder.FullPath, isCollapsed: collapsed);
     }
 
     public static void DeleteFolder(string folderPath)
