@@ -4,6 +4,8 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.7] — 2026-12-15
+
 ### Added
 - **Drag Bookmark Folders Into & Out of Folders**: Dragging a bookmark folder onto the **middle 50%** of another capsule (or onto a subfolder chip) nests it inside that folder (cycle-safe); top/bottom 25% shows the insertion bar for before/after reordering. Move folders **out** effortlessly by dropping onto the open board background, onto a parent Breadcrumb, clicking **`↖`** on a nested capsule header, or right-clicking any subfolder chip (**↖ Move Out to Parent** / **📁 Move to Folder…**).
 
