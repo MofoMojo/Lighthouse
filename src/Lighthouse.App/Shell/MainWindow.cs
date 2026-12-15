@@ -37,6 +37,7 @@ public sealed class MainWindow : Window
     private readonly ContentControl _contentHost;
     private readonly Border _toastBanner;
     private readonly TextBlock _toastText;
+    private readonly Button _toastUndoBtn;
     private readonly DispatcherTimer _toastTimer;
     private readonly Button _maxRestoreBtn;
     private readonly Border _windowFrame;
@@ -115,6 +116,14 @@ public sealed class MainWindow : Window
             Category = "Core",
             ShortcutHint = "F5",
             Execute = () => { _vault.RefreshIndex(); _host.ShowToast("Vault index refreshed"); }
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.undo",
+            Title = "Undo Last Committed Vault Action",
+            Category = "Core",
+            ShortcutHint = "Ctrl+Z",
+            Execute = TryUndoVaultAction
         });
         _host.RegisterCommand(new PluginCommand
         {
@@ -229,18 +238,37 @@ public sealed class MainWindow : Window
         _contentHost = new ContentControl();
         contentOverlay.Children.Add(_contentHost);
 
-        // Toast Banner
-        _toastText = new TextBlock { Foreground = Brushes.White, FontSize = 12.5, FontWeight = FontWeights.Medium };
+        // Toast Banner (with inline ↶ Undo button when a vault action is undoable)
+        _toastText = new TextBlock { Foreground = Brushes.White, FontSize = 12.5, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center };
+        _toastUndoBtn = new Button
+        {
+            Content = "↶ Undo",
+            Padding = new Thickness(9, 3, 9, 3),
+            Margin = new Thickness(12, 0, 0, 0),
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Visibility = Visibility.Collapsed
+        };
+        _toastUndoBtn.SetResourceReference(Control.BackgroundProperty, "AccentBrush");
+        _toastUndoBtn.Click += (_, _) => TryUndoVaultAction();
+
+        var toastRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        toastRow.Children.Add(_toastText);
+        toastRow.Children.Add(_toastUndoBtn);
+
         _toastBanner = new Border
         {
             Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E293B")),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(14, 8, 14, 8),
+            Padding = new Thickness(14, 8, 12, 8),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 20, 20),
             Visibility = Visibility.Collapsed,
-            Child = _toastText
+            Child = toastRow
         };
         contentOverlay.Children.Add(_toastBanner);
 
@@ -300,6 +328,23 @@ public sealed class MainWindow : Window
         if (ctrl && e.Key == Key.N) { OpenQuickCapture(); e.Handled = true; }
         else if (ctrl && e.Key == Key.K) { OpenCommandPalette(); e.Handled = true; }
         else if (e.Key == Key.F5) { _vault.RefreshIndex(); ShowToast("Vault refreshed"); e.Handled = true; }
+        else if (ctrl && e.Key == Key.Z)
+        {
+            // Respect local text-editing undo inside TextBoxes and MindMapper's own canvas undo
+            if (Keyboard.FocusedElement is TextBoxBase || _activeViewId == "tools.mindmapper")
+                return;
+            if (_vault.CanUndo)
+            {
+                TryUndoVaultAction();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void TryUndoVaultAction()
+    {
+        if (!_vault.UndoLastAction())
+            ShowToast("Nothing to undo");
     }
 
     private void NavigateTo(string viewId, object? parameter = null)
@@ -466,6 +511,8 @@ public sealed class MainWindow : Window
 
         AddDivider();
         AddSectionHeader("WORKSPACE");
+        if (_vault.CanUndo)
+            AddMenuItem($"↶  Undo: {_vault.LastUndoDescription}", TryUndoVaultAction, bold: true);
         AddMenuItem("📝  Open Vault in VS Code", () => _host.OpenInVsCode(_vault.ActiveVault.RootPath));
         AddMenuItem("🔄  Refresh Vault Index (F5)", () => { _vault.RefreshIndex(); ShowToast("Vault refreshed"); });
         AddMenuItem("🌱  Seed Starter Examples", () => _vault.SeedStarterContentIntoActiveVault());
@@ -552,7 +599,10 @@ public sealed class MainWindow : Window
     private void ShowToast(string message)
     {
         _toastText.Text = message;
+        var showUndo = _vault.CanUndo && !message.StartsWith("Undid:", StringComparison.OrdinalIgnoreCase);
+        _toastUndoBtn.Visibility = showUndo ? Visibility.Visible : Visibility.Collapsed;
         _toastBanner.Visibility = Visibility.Visible;
+        _toastTimer.Interval = TimeSpan.FromSeconds(showUndo ? 5.0 : 2.8);
         _toastTimer.Stop();
         _toastTimer.Start();
     }

@@ -1,7 +1,10 @@
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
+using Lighthouse.Core.Markdown;
 using Lighthouse.Core.Models;
 using Lighthouse.Core.Plugins;
 
@@ -138,6 +141,7 @@ public static class UiKit
         tb.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
         tb.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
         tb.SetResourceReference(TextBoxBase.CaretBrushProperty, "TextPrimaryBrush");
+        SmartMarkdownPaste.Attach(tb);
         return tb;
     }
 
@@ -191,6 +195,12 @@ public static class UiKit
         };
         titleTb.SetResourceReference(TextBlock.ForegroundProperty, task.IsCompleted ? "TextMutedBrush" : "TextPrimaryBrush");
         body.Children.Add(titleTb);
+
+        if (!string.IsNullOrWhiteSpace(task.Details))
+        {
+            var baseDir = System.IO.Path.GetDirectoryName(task.FilePath);
+            body.Children.Add(BuildRichDetailsTextBlock(task.Details, host, baseDir));
+        }
 
         var meta = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
         if (showProjectBadge && !string.IsNullOrWhiteSpace(task.ProjectTitle))
@@ -252,6 +262,13 @@ public static class UiKit
         grid.Children.Add(body);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+
+        var editBtn = SecondaryButton("✎", (_, _) => ShowEditTaskDialog(task, host, onMutated));
+        editBtn.ToolTip = "Edit task (title, details, due date, context, energy...)";
+        editBtn.Padding = new Thickness(7, 3, 7, 3);
+        editBtn.Margin = new Thickness(8, 0, 0, 0);
+        actions.Children.Add(editBtn);
+
         var delBtn = SecondaryButton("✕", (_, _) =>
         {
             host.Vault.DeleteTask(task);
@@ -259,12 +276,261 @@ public static class UiKit
         });
         delBtn.ToolTip = "Delete task";
         delBtn.Padding = new Thickness(7, 3, 7, 3);
-        delBtn.Margin = new Thickness(8, 0, 0, 0);
+        delBtn.Margin = new Thickness(4, 0, 0, 0);
         actions.Children.Add(delBtn);
 
         Grid.SetColumn(actions, 2);
         grid.Children.Add(actions);
 
         return Card(grid, new Thickness(12, 10, 12, 10), new Thickness(0, 0, 0, 8));
+    }
+
+    public static void ShowEditTaskDialog(GtdTask task, IPluginHost host, Action? onMutated = null)
+    {
+        Window? dlg = null;
+        var sp = new StackPanel();
+
+        var titleBox = StyledTextBox("Concrete next action...", 260);
+        titleBox.Text = task.Title;
+        var fTitle = LabeledField("Task Title", titleBox);
+        fTitle.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(fTitle);
+
+        var detailsBox = StyledTextBox("Optional context, notes, or background details...", 260);
+        detailsBox.Text = task.Details ?? string.Empty;
+        detailsBox.AcceptsReturn = true;
+        detailsBox.TextWrapping = TextWrapping.Wrap;
+        detailsBox.MinHeight = 64;
+        detailsBox.MaxHeight = 130;
+        detailsBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        detailsBox.VerticalContentAlignment = VerticalAlignment.Top;
+        var fDetails = LabeledField("Details / Context Notes", detailsBox);
+        fDetails.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(fDetails);
+
+        // Row 1: Due Date + Defer/Tickler Date
+        var datesGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var dueDock = new DockPanel();
+        var duePicker = new DatePicker { SelectedDate = task.DueDate?.ToDateTime(TimeOnly.MinValue), VerticalContentAlignment = VerticalAlignment.Center };
+        var clearDue = SecondaryButton("✕", (_, _) => duePicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+        clearDue.Padding = new Thickness(6, 3, 6, 3);
+        DockPanel.SetDock(clearDue, Dock.Right);
+        dueDock.Children.Add(clearDue);
+        dueDock.Children.Add(duePicker);
+        var fDue = LabeledField("Due Date", dueDock);
+        Grid.SetColumn(fDue, 0);
+        datesGrid.Children.Add(fDue);
+
+        var deferDock = new DockPanel();
+        var deferPicker = new DatePicker { SelectedDate = task.DeferDate?.ToDateTime(TimeOnly.MinValue), VerticalContentAlignment = VerticalAlignment.Center };
+        var clearDefer = SecondaryButton("✕", (_, _) => deferPicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+        clearDefer.Padding = new Thickness(6, 3, 6, 3);
+        DockPanel.SetDock(clearDefer, Dock.Right);
+        deferDock.Children.Add(clearDefer);
+        deferDock.Children.Add(deferPicker);
+        var fDefer = LabeledField("Defer / Tickler Until", deferDock);
+        Grid.SetColumn(fDefer, 2);
+        datesGrid.Children.Add(fDefer);
+        sp.Children.Add(datesGrid);
+
+        // Row 2: @Context + Time + Energy
+        var metaGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var ctxCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 4, 6, 4) };
+        ctxCombo.Items.Add("");
+        foreach (var c in host.Vault.CurrentSnapshot.Config.Contexts) ctxCombo.Items.Add(c);
+        ctxCombo.Text = task.Context ?? string.Empty;
+        var fCtx = LabeledField("@Context", ctxCombo);
+        Grid.SetColumn(fCtx, 0);
+        metaGrid.Children.Add(fCtx);
+
+        var timeCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 4, 6, 4) };
+        foreach (var t in new[] { "", "5m", "15m", "30m", "60m" }) timeCombo.Items.Add(t);
+        timeCombo.Text = task.TimeEstimate ?? string.Empty;
+        var fTime = LabeledField("Time", timeCombo);
+        Grid.SetColumn(fTime, 2);
+        metaGrid.Children.Add(fTime);
+
+        var energyCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
+        foreach (var e in new[] { "", "low", "med", "high" }) energyCombo.Items.Add(e);
+        energyCombo.SelectedItem = task.Energy ?? "";
+        var fEnergy = LabeledField("Energy", energyCombo);
+        Grid.SetColumn(fEnergy, 4);
+        metaGrid.Children.Add(fEnergy);
+        sp.Children.Add(metaGrid);
+
+        // Row 3: Waiting On + Recurrence
+        var extraGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var waitingBox = StyledTextBox("Person's name (if delegated)...", 120);
+        waitingBox.Text = task.WaitingFor ?? string.Empty;
+        var fWait = LabeledField("Waiting On", waitingBox);
+        Grid.SetColumn(fWait, 0);
+        extraGrid.Children.Add(fWait);
+
+        var recCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
+        foreach (var r in new[] { "", "daily", "weekly", "biweekly", "monthly", "quarterly", "yearly" }) recCombo.Items.Add(r);
+        recCombo.SelectedItem = task.Recurrence ?? "";
+        var fRec = LabeledField("Repeats", recCombo);
+        Grid.SetColumn(fRec, 2);
+        extraGrid.Children.Add(fRec);
+        sp.Children.Add(extraGrid);
+
+        // Row 4: Editable Links & Emails list (edit label/URL, remove, or add additional links)
+        var linksPanel = new StackPanel();
+        var linkRows = new List<(TextBox LabelBox, TextBox UrlBox, Grid RowGrid)>();
+
+        void AddLinkRow(string label, string url)
+        {
+            var rGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            rGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            rGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
+            rGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var lblTb = StyledTextBox("Link label (e.g. Email, Docs)...", 90);
+            lblTb.Text = label;
+            lblTb.FontSize = 12;
+            lblTb.Padding = new Thickness(8, 5, 8, 5);
+            Grid.SetColumn(lblTb, 0);
+            rGrid.Children.Add(lblTb);
+
+            var urlTb = StyledTextBox("https://... or outlook://...", 140);
+            urlTb.Text = url;
+            urlTb.FontSize = 12;
+            urlTb.Padding = new Thickness(8, 5, 8, 5);
+            Grid.SetColumn(urlTb, 2);
+            rGrid.Children.Add(urlTb);
+
+            var entry = (lblTb, urlTb, rGrid);
+            var rmBtn = SecondaryButton("✕", (_, _) =>
+            {
+                linkRows.Remove(entry);
+                linksPanel.Children.Remove(rGrid);
+            }, new Thickness(6, 0, 0, 0));
+            rmBtn.Padding = new Thickness(7, 4, 7, 4);
+            rmBtn.ToolTip = "Remove link";
+            Grid.SetColumn(rmBtn, 3);
+            rGrid.Children.Add(rmBtn);
+
+            linkRows.Add(entry);
+            linksPanel.Children.Add(rGrid);
+        }
+
+        foreach (var existingLink in task.Links)
+            AddLinkRow(existingLink.Label, existingLink.Target);
+
+        var linksScroll = new ScrollViewer
+        {
+            MaxHeight = 120,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = linksPanel
+        };
+
+        var linksSection = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var linksHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+        var addLinkBtn = SecondaryButton("＋ Add Link", (_, _) => AddLinkRow(string.Empty, string.Empty));
+        addLinkBtn.Padding = new Thickness(8, 2, 8, 2);
+        addLinkBtn.FontSize = 11.5;
+        DockPanel.SetDock(addLinkBtn, Dock.Right);
+        linksHdr.Children.Add(addLinkBtn);
+
+        var linksLbl = new TextBlock { Text = "Links & Emails", FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        linksLbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        linksHdr.Children.Add(linksLbl);
+        linksSection.Children.Add(linksHdr);
+        linksSection.Children.Add(linksScroll);
+        sp.Children.Add(linksSection);
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        btnRow.Children.Add(SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        btnRow.Children.Add(PrimaryButton("💾 Save Task", (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(titleBox.Text))
+                task.Title = titleBox.Text.Trim();
+            task.Details = string.IsNullOrWhiteSpace(detailsBox.Text) ? null : detailsBox.Text.Trim();
+            task.DueDate = duePicker.SelectedDate.HasValue ? DateOnly.FromDateTime(duePicker.SelectedDate.Value) : null;
+            task.DeferDate = deferPicker.SelectedDate.HasValue ? DateOnly.FromDateTime(deferPicker.SelectedDate.Value) : null;
+            task.Context = string.IsNullOrWhiteSpace(ctxCombo.Text) ? null : ctxCombo.Text.Trim();
+            task.TimeEstimate = string.IsNullOrWhiteSpace(timeCombo.Text) ? null : timeCombo.Text.Trim();
+            task.Energy = string.IsNullOrWhiteSpace(energyCombo.SelectedItem?.ToString()) ? null : energyCombo.SelectedItem?.ToString();
+            task.WaitingFor = string.IsNullOrWhiteSpace(waitingBox.Text) ? null : waitingBox.Text.Trim();
+            task.Recurrence = string.IsNullOrWhiteSpace(recCombo.SelectedItem?.ToString()) ? null : recCombo.SelectedItem?.ToString();
+
+            task.Links = linkRows
+                .Where(r => !string.IsNullOrWhiteSpace(r.UrlBox.Text))
+                .Select(r =>
+                {
+                    var target = r.UrlBox.Text.Trim();
+                    var label = string.IsNullOrWhiteSpace(r.LabelBox.Text) ? target : r.LabelBox.Text.Trim();
+                    return new LinkRef
+                    {
+                        Label = label,
+                        Target = target,
+                        Kind = MarkdownParser.ClassifyLink(target)
+                    };
+                })
+                .ToList();
+
+            host.Vault.UpdateTask(task);
+            host.ShowToast("Task updated");
+            onMutated?.Invoke();
+            dlg?.Close();
+        }));
+        sp.Children.Add(btnRow);
+
+        dlg = ThemedDialog.CreateModal(Application.Current?.MainWindow, "Edit Task", sp, width: 520);
+        dlg.Loaded += (_, _) => titleBox.Focus();
+        dlg.ShowDialog();
+    }
+
+    private static readonly Regex DetailMdLinkRegex = new(@"\[([^\]]+)\]\(([^)]+)\)", RegexOptions.Compiled);
+
+    private static TextBlock BuildRichDetailsTextBlock(string details, IPluginHost host, string? baseFolder)
+    {
+        var tb = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0)
+        };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+
+        var lastIdx = 0;
+        foreach (Match m in DetailMdLinkRegex.Matches(details))
+        {
+            if (m.Index > lastIdx)
+                tb.Inlines.Add(new Run(details[lastIdx..m.Index]));
+
+            var label = m.Groups[1].Value;
+            var target = m.Groups[2].Value.Trim();
+            var hl = new Hyperlink(new Run(label))
+            {
+                ToolTip = target,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            hl.SetResourceReference(TextElement.ForegroundProperty, "AccentBrush");
+            hl.Click += (_, _) => host.OpenLink(target, baseFolder);
+            tb.Inlines.Add(hl);
+
+            lastIdx = m.Index + m.Length;
+        }
+
+        if (lastIdx < details.Length)
+            tb.Inlines.Add(new Run(details[lastIdx..]));
+
+        return tb;
     }
 }

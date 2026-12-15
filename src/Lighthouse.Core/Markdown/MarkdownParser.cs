@@ -185,6 +185,21 @@ public static partial class MarkdownParser
             if (!string.IsNullOrEmpty(task.WaitingFor))
                 task.ListKind = GtdListKind.WaitingFor;
 
+            // Collect optional indented detail lines ("  > ...") immediately following this task
+            var detailLines = new List<string>();
+            var j = i + 1;
+            while (j < lines.Length && IsIndentedDetailLine(lines[j]))
+            {
+                detailLines.Add(StripDetailPrefix(lines[j]));
+                j++;
+            }
+            if (detailLines.Count > 0)
+            {
+                task.Details = string.Join("\n", detailLines);
+                task.DetailsLineCount = detailLines.Count;
+                i = j - 1;
+            }
+
             tasks.Add(task);
         }
 
@@ -199,6 +214,8 @@ public static partial class MarkdownParser
         {
             var line = lines[i];
             if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#') || line.StartsWith('>'))
+                continue;
+            if (IsIndentedDetailLine(line))
                 continue;
 
             string text;
@@ -220,8 +237,7 @@ public static partial class MarkdownParser
             {
                 FilePath = filePath,
                 LineIndex = i,
-                RawLine = line,
-                Links = ExtractLinks(text)
+                RawLine = line
             };
 
             var capMatch = CapturedRegex().Match(text);
@@ -231,15 +247,87 @@ public static partial class MarkdownParser
                 text = CapturedRegex().Replace(text, "").Trim();
             }
 
-            item.Text = CleanWhitespace(MarkdownLinkRegex().Replace(text, "").Trim());
-            if (string.IsNullOrWhiteSpace(item.Text) && item.Links.Count > 0)
-                item.Text = item.Links[0].Label;
+            // Reuse task metadata parser so draft fields saved in Inbox persist cleanly
+            var temp = new GtdTask();
+            ParseInlineMetadata(text, temp);
+            item.Text = string.IsNullOrWhiteSpace(temp.Title) && temp.Links.Count > 0 ? temp.Links[0].Label : temp.Title;
+            item.Context = temp.Context;
+            item.DueDate = temp.DueDate;
+            item.TimeEstimate = temp.TimeEstimate;
+            item.Energy = temp.Energy;
+            item.WaitingFor = temp.WaitingFor;
+            item.Links = temp.Links;
+
+            var detailLines = new List<string>();
+            var j = i + 1;
+            while (j < lines.Length && IsIndentedDetailLine(lines[j]))
+            {
+                detailLines.Add(StripDetailPrefix(lines[j]));
+                j++;
+            }
+            if (detailLines.Count > 0)
+            {
+                item.Details = string.Join("\n", detailLines);
+                item.DetailsLineCount = detailLines.Count;
+                i = j - 1;
+            }
 
             if (!string.IsNullOrWhiteSpace(item.Text))
                 items.Add(item);
         }
 
         return items;
+    }
+
+    public static List<string> FormatTaskBlock(GtdTask task)
+    {
+        var result = new List<string> { FormatTaskLine(task) };
+        AppendDetailLines(result, task.Details);
+        return result;
+    }
+
+    public static List<string> FormatInboxBlock(InboxItem item)
+    {
+        var temp = new GtdTask
+        {
+            Title = item.Text,
+            IsCompleted = false,
+            Context = item.Context,
+            DueDate = item.DueDate,
+            TimeEstimate = item.TimeEstimate,
+            Energy = item.Energy,
+            WaitingFor = item.WaitingFor,
+            Links = item.Links
+        };
+        var line = FormatTaskLine(temp);
+        if (item.CapturedDate.HasValue)
+            line += " captured:" + item.CapturedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var result = new List<string> { line };
+        AppendDetailLines(result, item.Details);
+        return result;
+    }
+
+    private static bool IsIndentedDetailLine(string line) =>
+        line.StartsWith("  >", StringComparison.Ordinal) || line.StartsWith("\t>", StringComparison.Ordinal);
+
+    private static string StripDetailPrefix(string line)
+    {
+        var trimmed = line.TrimStart(' ', '\t');
+        if (trimmed.StartsWith("> ", StringComparison.Ordinal)) return trimmed[2..];
+        if (trimmed.StartsWith('>')) return trimmed[1..].TrimStart();
+        return trimmed;
+    }
+
+    private static void AppendDetailLines(List<string> target, string? details)
+    {
+        if (string.IsNullOrWhiteSpace(details)) return;
+        foreach (var raw in details.Replace("\r\n", "\n").Split('\n'))
+        {
+            var trimmed = raw.TrimEnd();
+            if (!string.IsNullOrWhiteSpace(trimmed))
+                target.Add("  > " + trimmed);
+        }
     }
 
     public static string ExtractSectionText(string body, string headingTitle)

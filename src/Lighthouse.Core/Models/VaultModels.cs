@@ -74,6 +74,8 @@ public sealed class GtdTask
     public int LineIndex { get; set; }
     public string RawLine { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
+    public string? Details { get; set; }
+    public int DetailsLineCount { get; set; }
     public bool IsCompleted { get; set; }
     public string SectionHeading { get; set; } = string.Empty;
     public GtdListKind ListKind { get; set; } = GtdListKind.NextAction;
@@ -101,8 +103,15 @@ public sealed class InboxItem
 {
     public string FilePath { get; set; } = string.Empty;
     public int LineIndex { get; set; }
+    public int DetailsLineCount { get; set; }
     public string RawLine { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
+    public string? Details { get; set; }
+    public string? Context { get; set; }
+    public DateOnly? DueDate { get; set; }
+    public string? TimeEstimate { get; set; }
+    public string? Energy { get; set; }
+    public string? WaitingFor { get; set; }
     public List<LinkRef> Links { get; set; } = new();
     public DateOnly? CapturedDate { get; set; }
 }

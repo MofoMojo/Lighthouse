@@ -241,8 +241,27 @@ public static partial class BookmarkStore
 
     public static void DeleteFolder(string folderPath)
     {
-        if (Directory.Exists(folderPath))
-            Directory.Delete(folderPath, recursive: true);
+        if (!Directory.Exists(folderPath)) return;
+        foreach (var file in Directory.GetFiles(folderPath, "*", SearchOption.AllDirectories))
+        {
+            try { File.SetAttributes(file, FileAttributes.Normal); File.Delete(file); } catch { }
+        }
+        int[] delaysMs = { 40, 80, 150, 250 };
+        for (var i = 0; i <= delaysMs.Length; i++)
+        {
+            try
+            {
+                if (!Directory.Exists(folderPath)) return;
+                File.SetAttributes(folderPath, FileAttributes.Normal);
+                Directory.Delete(folderPath, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (i == delaysMs.Length) return;
+                Thread.Sleep(delaysMs[i]);
+            }
+        }
     }
 
     public static void AddBookmark(string folderPath, string name, string url, string? description)

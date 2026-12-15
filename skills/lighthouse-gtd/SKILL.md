@@ -17,16 +17,18 @@ Use this skill when importing tasks, meeting action items, emails, reminders, or
 - **Area recurring rituals:** `<VaultRoot>/20_Areas/<slug>/_area.md` (under `## Recurring Rituals`)
 
 ## Inbox Capture Format (`00_Inbox/inbox.md`)
-Append one bullet per unclarified thought or incoming item:
+Append one bullet per unclarified thought or incoming item (optional draft metadata and indented `  > ` details lines are supported and preserved):
 ```markdown
-- [ ] Follow up on vendor quote [Vendor Email](outlook://msg-id-or-url) captured:2026-12-15
+- [ ] Follow up on vendor quote @computer time:15m energy:low due:2026-12-20 [Vendor Email](outlook://msg-id-or-url) captured:2026-12-15
+  > Compare pricing tiers against last year's contract.
 - [ ] Draft Q1 architecture proposal captured:2026-12-15
 ```
 
 ## GTD Task Line Schema
-Every task is a standard Markdown checkbox with optional inline metadata tokens:
+Every task is a standard Markdown checkbox with optional inline metadata tokens and optional indented `  > ` context/details lines immediately beneath it:
 ```markdown
 - [ ] <Concrete physical action> @<context> time:<dur> energy:<low|med|high> due:YYYY-MM-DD defer:YYYY-MM-DD waiting:"<Person>" requested:YYYY-MM-DD every:<freq> #<tag> [<Label>](<url-or-path>)
+  > Optional multi-line details or context notes for this task.
 ```
 
 ### Supported Tokens

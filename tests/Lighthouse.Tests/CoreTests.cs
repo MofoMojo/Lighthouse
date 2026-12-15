@@ -253,6 +253,116 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(1, reparsedJson.TotalFolders);
     }
 
+    [Fact]
+    public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-details.json");
+        var vaultPath = Path.Combine(_tempRoot, "DetailsVault");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        vault.AddVault("Work", vaultPath);
+
+        vault.QuickCapture("Review vendor proposal");
+        var item = Assert.Single(vault.CurrentSnapshot.InboxItems);
+
+        item.Context = "@computer";
+        item.DueDate = new DateOnly(2026, 12, 22);
+        item.TimeEstimate = "30m";
+        item.Energy = "high";
+        item.Details = "Compare pricing tiers\nCheck SLA clauses";
+        vault.UpdateInboxItem(item);
+
+        var reloaded = Assert.Single(vault.CurrentSnapshot.InboxItems);
+        Assert.Equal("@computer", reloaded.Context);
+        Assert.Equal(new DateOnly(2026, 12, 22), reloaded.DueDate);
+        Assert.Equal("30m", reloaded.TimeEstimate);
+        Assert.Equal("high", reloaded.Energy);
+        Assert.Equal("Compare pricing tiers\nCheck SLA clauses", reloaded.Details);
+        Assert.Equal(2, reloaded.DetailsLineCount);
+
+        // Move to Next Actions preserving details
+        vault.AddTaskToList(GtdListKind.NextAction, new GtdTask
+        {
+            Title = reloaded.Text,
+            Details = reloaded.Details,
+            Context = reloaded.Context,
+            DueDate = reloaded.DueDate,
+            TimeEstimate = reloaded.TimeEstimate,
+            Energy = reloaded.Energy
+        });
+        vault.RemoveInboxItem(reloaded);
+
+        Assert.Empty(vault.CurrentSnapshot.InboxItems);
+        var nextTask = Assert.Single(vault.CurrentSnapshot.AllTasks);
+        Assert.Equal("Compare pricing tiers\nCheck SLA clauses", nextTask.Details);
+
+        // Update PARA project inline details without clobbering tasks
+        var area = vault.CreateArea("Engineering");
+        var proj = vault.CreateProject("Ship v2", firstNextAction: "Tag release @computer");
+        vault.UpdateParaItemDetails(
+            proj,
+            newStatus: "on-hold",
+            newAreaSlug: area.Slug,
+            newDueDate: new DateOnly(2027, 1, 15),
+            updateDueDate: true,
+            newOutcomeOrFocus: "v2.0 live with passing tests and release notes.");
+
+        var updatedProj = Assert.Single(vault.CurrentSnapshot.Projects);
+        Assert.Equal("on-hold", updatedProj.Status);
+        Assert.Equal(area.Slug, updatedProj.AreaSlug);
+        Assert.Equal(new DateOnly(2027, 1, 15), updatedProj.DueDate);
+        Assert.Equal("v2.0 live with passing tests and release notes.", updatedProj.Outcome);
+        Assert.Single(updatedProj.Tasks);
+    }
+
+    [Fact]
+    public void HtmlToMarkdownConverter_ConvertsRichLinksAndLists()
+    {
+        var cfHtml = """
+        Version:0.9
+        <html><body><!--StartFragment-->
+        <p>Please check the <a href="https://portal.azure.com/rg?a=1&amp;b=2"><b>Azure Portal</b></a> before Friday.</p>
+        <ul><li>Review <a href="https://github.com/pulls">Open PRs</a></li><li>Confirm SLA</li></ul>
+        <!--EndFragment--></body></html>
+        """;
+
+        var md = HtmlToMarkdownConverter.TryConvertClipboardHtml(cfHtml);
+        Assert.NotNull(md);
+        Assert.Contains("[Azure Portal](https://portal.azure.com/rg?a=1&b=2)", md);
+        Assert.Contains("- Review [Open PRs](https://github.com/pulls)", md);
+        Assert.Contains("- Confirm SLA", md);
+
+        // Plain HTML without links or lists should return null (leave normal plain-text paste alone)
+        Assert.Null(HtmlToMarkdownConverter.TryConvertClipboardHtml("<html><body><!--StartFragment--><p>Just plain text</p><!--EndFragment--></body></html>"));
+    }
+
+    [Fact]
+    public void VaultService_UndoLastAction_RestoresDeletedTaskAndProject()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-undo.json");
+        var vaultPath = Path.Combine(_tempRoot, "UndoVault");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        vault.AddVault("Work", vaultPath);
+
+        var proj = vault.CreateProject("Alpha Launch", firstNextAction: "Prepare checklist @computer");
+        Assert.Single(vault.CurrentSnapshot.Projects);
+
+        // Delete the task, then undo
+        var task = Assert.Single(proj.Tasks);
+        vault.DeleteTask(task);
+        Assert.Empty(vault.CurrentSnapshot.Projects.Single().Tasks);
+        Assert.True(vault.CanUndo);
+
+        Assert.True(vault.UndoLastAction());
+        Assert.Single(vault.CurrentSnapshot.Projects.Single().Tasks);
+
+        // Delete the whole project, then undo
+        vault.DeleteItem(vault.CurrentSnapshot.Projects.Single());
+        Assert.Empty(vault.CurrentSnapshot.Projects);
+        Assert.True(vault.UndoLastAction());
+        Assert.Single(vault.CurrentSnapshot.Projects);
+        Assert.Equal("Alpha Launch", vault.CurrentSnapshot.Projects.Single().Title);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempRoot, recursive: true); } catch { }

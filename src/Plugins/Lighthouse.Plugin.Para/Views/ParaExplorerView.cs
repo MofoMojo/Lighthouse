@@ -18,7 +18,7 @@ public sealed class ParaExplorerView : UserControl
 
     private readonly StackPanel _tabsPanel;
     private readonly TextBox _newTitleBox;
-    private readonly TextBox _newDueBox;
+    private readonly DatePicker _newDuePicker;
     private readonly StackPanel _cardsPanel;
     private readonly Border _detailHost;
 
@@ -57,10 +57,14 @@ public sealed class ParaExplorerView : UserControl
         Grid.SetColumn(_newTitleBox, 0);
         createGrid.Children.Add(_newTitleBox);
 
-        _newDueBox = UiKit.StyledTextBox("Optional due date (YYYY-MM-DD)...", 140);
-        _newDueBox.Margin = new Thickness(8, 0, 8, 0);
-        Grid.SetColumn(_newDueBox, 1);
-        createGrid.Children.Add(_newDueBox);
+        _newDuePicker = new DatePicker
+        {
+            Margin = new Thickness(8, 0, 8, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "Optional target due date (for Projects)"
+        };
+        Grid.SetColumn(_newDuePicker, 1);
+        createGrid.Children.Add(_newDuePicker);
 
         var createBtn = UiKit.PrimaryButton("＋ Create", (_, _) => CreateNewItem());
         Grid.SetColumn(createBtn, 2);
@@ -118,8 +122,8 @@ public sealed class ParaExplorerView : UserControl
         var title = _newTitleBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(title)) return;
 
-        DateOnly? due = DateOnly.TryParseExact(_newDueBox.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
-            ? d
+        DateOnly? due = _newDuePicker.SelectedDate.HasValue
+            ? DateOnly.FromDateTime(_newDuePicker.SelectedDate.Value)
             : null;
 
         ParaItem created = _activeCategory switch
@@ -131,7 +135,7 @@ public sealed class ParaExplorerView : UserControl
 
         _selected = created;
         _newTitleBox.Clear();
-        _newDueBox.Clear();
+        _newDuePicker.SelectedDate = null;
         Render(_host.Vault.CurrentSnapshot);
     }
 
@@ -342,14 +346,129 @@ public sealed class ParaExplorerView : UserControl
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(item.Outcome))
+        var isProject = item.Category == ParaCategory.Projects || item.ArchivedFrom == ParaCategory.Projects;
+        var isArea = item.Category == ParaCategory.Areas || item.ArchivedFrom == ParaCategory.Areas;
+        var isResource = item.Category == ParaCategory.Resources || item.ArchivedFrom == ParaCategory.Resources;
+
+        // Inline Visual Editor for Metadata + Outcome/Focus/Notes (no raw Markdown needed!)
+        if (isProject || isArea)
         {
-            var outTitle = new TextBlock { Text = "OUTCOME / FOCUS", FontSize = 11, FontWeight = FontWeights.Bold };
-            outTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-            sp.Children.Add(outTitle);
-            var outBody = new TextBlock { Text = item.Outcome, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 12) };
-            outBody.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-            sp.Children.Add(outBody);
+            DatePicker? duePicker = null;
+            ComboBox? areaCombo = null;
+            ComboBox? statusCombo = null;
+
+            if (isProject)
+            {
+                var metaGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var dueDock = new DockPanel();
+                duePicker = new DatePicker
+                {
+                    SelectedDate = item.DueDate?.ToDateTime(TimeOnly.MinValue),
+                    VerticalContentAlignment = VerticalAlignment.Center
+                };
+                var clearDue = UiKit.SecondaryButton("✕", (_, _) => duePicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+                clearDue.Padding = new Thickness(6, 3, 6, 3);
+                clearDue.ToolTip = "Clear due date";
+                DockPanel.SetDock(clearDue, Dock.Right);
+                dueDock.Children.Add(clearDue);
+                dueDock.Children.Add(duePicker);
+                var dueField = UiKit.LabeledField("Target Due Date", dueDock);
+                Grid.SetColumn(dueField, 0);
+                metaGrid.Children.Add(dueField);
+
+                areaCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
+                areaCombo.Items.Add(new ComboBoxItem { Content = "(No Area)", Tag = "" });
+                areaCombo.SelectedIndex = 0;
+                foreach (var a in _host.Vault.CurrentSnapshot.Areas)
+                {
+                    var cbi = new ComboBoxItem { Content = a.Title, Tag = a.Slug };
+                    areaCombo.Items.Add(cbi);
+                    if (string.Equals(a.Slug, item.AreaSlug, StringComparison.OrdinalIgnoreCase))
+                        areaCombo.SelectedItem = cbi;
+                }
+                var areaField = UiKit.LabeledField("Parent Area", areaCombo);
+                Grid.SetColumn(areaField, 2);
+                metaGrid.Children.Add(areaField);
+
+                statusCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
+                foreach (var st in new[] { "active", "on-hold", "completed" })
+                    statusCombo.Items.Add(st);
+                statusCombo.SelectedItem = new[] { "active", "on-hold", "completed" }
+                    .FirstOrDefault(s => s.Equals(item.Status, StringComparison.OrdinalIgnoreCase)) ?? "active";
+                var statusField = UiKit.LabeledField("Status", statusCombo);
+                Grid.SetColumn(statusField, 4);
+                metaGrid.Children.Add(statusField);
+
+                sp.Children.Add(metaGrid);
+            }
+
+            var cleanOutcome = item.Outcome is "_Define what done looks like._" or "_Ongoing standard to maintain._"
+                ? string.Empty
+                : item.Outcome;
+
+            var outcomeBox = UiKit.StyledTextBox(
+                isArea
+                    ? "What ongoing standard do you want to maintain in this area?"
+                    : "How will you know this project is finished and ready to archive? (1–2 sentences)...",
+                220);
+            outcomeBox.Text = cleanOutcome;
+            outcomeBox.AcceptsReturn = true;
+            outcomeBox.TextWrapping = TextWrapping.Wrap;
+            outcomeBox.MinHeight = 64;
+            outcomeBox.MaxHeight = 140;
+            outcomeBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            outcomeBox.VerticalContentAlignment = VerticalAlignment.Top;
+
+            var outField = UiKit.LabeledField(isArea ? "Standards & Focus" : "Outcome Vision (What 'Done' Looks Like)", outcomeBox);
+            outField.Margin = new Thickness(0, 0, 0, 8);
+            sp.Children.Add(outField);
+
+            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+            saveRow.Children.Add(UiKit.PrimaryButton("💾 Save Details", (_, _) =>
+            {
+                DateOnly? nextDue = duePicker?.SelectedDate.HasValue == true
+                    ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
+                    : null;
+                var nextArea = (areaCombo?.SelectedItem as ComboBoxItem)?.Tag as string;
+                var nextStatus = statusCombo?.SelectedItem?.ToString();
+                _host.Vault.UpdateParaItemDetails(
+                    item,
+                    newStatus: isProject ? nextStatus : null,
+                    newAreaSlug: isProject ? (nextArea ?? "") : null,
+                    newDueDate: nextDue,
+                    updateDueDate: isProject,
+                    newOutcomeOrFocus: outcomeBox.Text);
+            }));
+            sp.Children.Add(saveRow);
+        }
+        else if (isResource)
+        {
+            var bodyContent = File.Exists(item.FilePath)
+                ? MarkdownParser.ParseFrontmatter(File.ReadAllText(item.FilePath)).Body
+                : string.Empty;
+
+            var notesBox = UiKit.StyledTextBox("Write your reference notes here...", 240);
+            notesBox.Text = bodyContent;
+            notesBox.AcceptsReturn = true;
+            notesBox.TextWrapping = TextWrapping.Wrap;
+            notesBox.MinHeight = 240;
+            notesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            notesBox.VerticalContentAlignment = VerticalAlignment.Top;
+
+            var notesField = UiKit.LabeledField("Resource Notes", notesBox);
+            notesField.Margin = new Thickness(0, 0, 0, 8);
+            sp.Children.Add(notesField);
+
+            sp.Children.Add(UiKit.PrimaryButton("💾 Save Notes", (_, _) =>
+            {
+                _host.Vault.UpdateParaItemDetails(item, newResourceBody: notesBox.Text);
+            }, new Thickness(0, 0, 0, 14)));
         }
 
         // Inline Add Next Action for Projects/Areas

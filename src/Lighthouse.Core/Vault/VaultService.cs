@@ -17,13 +17,27 @@ public sealed class VaultService : IDisposable
     private readonly string _settingsPath;
     private readonly IVaultEventBus _eventBus;
     private readonly object _syncLock = new();
+    private readonly LinkedList<VaultUndoEntry> _undoStack = new();
+    private const int MaxUndoDepth = 25;
     private FileSystemWatcher? _watcher;
     private Timer? _debounceTimer;
     private bool _suppressWatcher;
 
+    private sealed class VaultUndoEntry
+    {
+        public string Description { get; set; } = string.Empty;
+        public DateTime TimestampUtc { get; init; } = DateTime.UtcNow;
+        // FilePath -> original bytes (null means the file did not exist before the action)
+        public Dictionary<string, byte[]?> FileSnapshots { get; } = new(StringComparer.OrdinalIgnoreCase);
+        // Optional directories to remove on undo if they were newly created
+        public List<string> DirectoriesToRemoveOnUndo { get; } = new();
+    }
+
     public AppSettings Settings { get; private set; } = new();
     public VaultEntry ActiveVault { get; private set; } = new();
     public VaultSnapshot CurrentSnapshot { get; private set; } = new();
+    public bool CanUndo => _undoStack.Count > 0;
+    public string? LastUndoDescription => _undoStack.Last?.Value.Description;
 
     public VaultService(IVaultEventBus eventBus, string? settingsPathOverride = null)
     {
@@ -81,6 +95,7 @@ public sealed class VaultService : IDisposable
         var target = Settings.Vaults.FirstOrDefault(v => v.Id == vaultId);
         if (target == null) return;
 
+        _undoStack.Clear();
         ActiveVault = target;
         Settings.ActiveVaultId = target.Id;
         SaveSettings();
@@ -320,6 +335,80 @@ public sealed class VaultService : IDisposable
         _eventBus.PublishToast("Starter example items seeded!");
     }
 
+    public bool UndoLastAction()
+    {
+        if (_undoStack.Last == null) return false;
+        var entry = _undoStack.Last.Value;
+        _undoStack.RemoveLast();
+
+        WithSuppressedWatcher(() =>
+        {
+            foreach (var (filePath, originalBytes) in entry.FileSnapshots)
+            {
+                if (originalBytes == null)
+                {
+                    if (File.Exists(filePath)) File.Delete(filePath);
+                }
+                else
+                {
+                    var dir = Path.GetDirectoryName(filePath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllBytes(filePath, originalBytes);
+                }
+            }
+
+            foreach (var dir in entry.DirectoriesToRemoveOnUndo)
+            {
+                try
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+                }
+                catch { }
+            }
+        });
+
+        RefreshIndex();
+        _eventBus.PublishToast($"Undid: {entry.Description}");
+        return true;
+    }
+
+    private VaultUndoEntry BeginUndoCapture(string description, params string[] filePathsToSnapshot)
+    {
+        var now = DateTime.UtcNow;
+        VaultUndoEntry entry;
+        // Coalesce rapid multi-file operations (e.g., Clarify = AddTask + RemoveInboxItem) into one Undo step
+        if (_undoStack.Last != null && (now - _undoStack.Last.Value.TimestampUtc).TotalMilliseconds < 200)
+        {
+            entry = _undoStack.Last.Value;
+            entry.Description = description;
+        }
+        else
+        {
+            entry = new VaultUndoEntry { Description = description, TimestampUtc = now };
+            _undoStack.AddLast(entry);
+            while (_undoStack.Count > MaxUndoDepth)
+                _undoStack.RemoveFirst();
+        }
+
+        foreach (var path in filePathsToSnapshot)
+        {
+            if (string.IsNullOrWhiteSpace(path) || entry.FileSnapshots.ContainsKey(path))
+                continue;
+            entry.FileSnapshots[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+        return entry;
+    }
+
+    private void SnapshotFolderForUndo(VaultUndoEntry entry, string folderPath)
+    {
+        if (!Directory.Exists(folderPath)) return;
+        foreach (var f in Directory.GetFiles(folderPath, "*", SearchOption.AllDirectories))
+        {
+            if (!entry.FileSnapshots.ContainsKey(f))
+                entry.FileSnapshots[f] = File.ReadAllBytes(f);
+        }
+    }
+
     public void QuickCapture(string text, IEnumerable<LinkRef>? links = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
@@ -330,9 +419,10 @@ public sealed class VaultService : IDisposable
                 .Select(l => $" [{(string.IsNullOrWhiteSpace(l.Label) ? l.Target : l.Label)}]({l.Target})"));
 
         var line = $"- [ ] {text.Trim()}{linkText} captured:{today}";
+        var inboxPath = GetInboxFilePath(ActiveVault.RootPath);
+        BeginUndoCapture("Quick Capture", inboxPath);
         WithSuppressedWatcher(() =>
         {
-            var inboxPath = GetInboxFilePath(ActiveVault.RootPath);
             var existing = File.Exists(inboxPath) ? File.ReadAllText(inboxPath) : "# Inbox\n\n";
             if (!existing.EndsWith('\n')) existing += "\n";
             File.WriteAllText(inboxPath, existing + line + "\n");
@@ -343,12 +433,23 @@ public sealed class VaultService : IDisposable
 
     public void RemoveInboxItem(InboxItem item)
     {
-        WithSuppressedWatcher(() => DeleteLineFromFile(item.FilePath, item.LineIndex));
+        BeginUndoCapture($"Remove Inbox item \"{item.Text}\"", item.FilePath);
+        WithSuppressedWatcher(() => DeleteBlockFromFile(item.FilePath, item.LineIndex, 1 + item.DetailsLineCount));
         RefreshIndex();
+    }
+
+    public void UpdateInboxItem(InboxItem item)
+    {
+        BeginUndoCapture($"Edit Inbox item \"{item.Text}\"", item.FilePath);
+        var block = MarkdownParser.FormatInboxBlock(item);
+        WithSuppressedWatcher(() => ReplaceBlockInFile(item.FilePath, item.LineIndex, 1 + item.DetailsLineCount, block));
+        RefreshIndex();
+        _eventBus.PublishToast("Saved Inbox item");
     }
 
     public void ToggleTask(GtdTask task)
     {
+        BeginUndoCapture(task.IsCompleted ? $"Reopen \"{task.Title}\"" : $"Complete \"{task.Title}\"", task.FilePath);
         task.IsCompleted = !task.IsCompleted;
         task.DoneDate = task.IsCompleted ? DateOnly.FromDateTime(DateTime.Today) : null;
 
@@ -362,6 +463,7 @@ public sealed class VaultService : IDisposable
                 var next = new GtdTask
                 {
                     Title = task.Title,
+                    Details = task.Details,
                     IsCompleted = false,
                     Context = task.Context,
                     TimeEstimate = task.TimeEstimate,
@@ -371,7 +473,7 @@ public sealed class VaultService : IDisposable
                     Tags = new List<string>(task.Tags),
                     Links = new List<LinkRef>(task.Links)
                 };
-                InsertLineAfter(task.FilePath, task.LineIndex, MarkdownParser.FormatTaskLine(next));
+                InsertLinesAfter(task.FilePath, task.LineIndex + task.DetailsLineCount, MarkdownParser.FormatTaskBlock(next));
             }
         });
         RefreshIndex();
@@ -380,13 +482,15 @@ public sealed class VaultService : IDisposable
 
     public void UpdateTask(GtdTask task)
     {
-        WithSuppressedWatcher(() => ReplaceLineInFile(task.FilePath, task.LineIndex, MarkdownParser.FormatTaskLine(task)));
+        BeginUndoCapture($"Edit task \"{task.Title}\"", task.FilePath);
+        WithSuppressedWatcher(() => ReplaceBlockInFile(task.FilePath, task.LineIndex, 1 + task.DetailsLineCount, MarkdownParser.FormatTaskBlock(task)));
         RefreshIndex();
     }
 
     public void DeleteTask(GtdTask task)
     {
-        WithSuppressedWatcher(() => DeleteLineFromFile(task.FilePath, task.LineIndex));
+        BeginUndoCapture($"Delete task \"{task.Title}\"", task.FilePath);
+        WithSuppressedWatcher(() => DeleteBlockFromFile(task.FilePath, task.LineIndex, 1 + task.DetailsLineCount));
         RefreshIndex();
     }
 
@@ -405,8 +509,9 @@ public sealed class VaultService : IDisposable
 
     public void AddTaskToFile(string filePath, string sectionHeading, GtdTask task)
     {
-        var formatted = MarkdownParser.FormatTaskLine(task);
-        WithSuppressedWatcher(() => AppendUnderHeading(filePath, sectionHeading, formatted));
+        BeginUndoCapture($"Add task \"{task.Title}\"", filePath);
+        var block = MarkdownParser.FormatTaskBlock(task);
+        WithSuppressedWatcher(() => AppendLinesUnderHeading(filePath, sectionHeading, block));
         RefreshIndex();
     }
 
@@ -432,7 +537,7 @@ public sealed class VaultService : IDisposable
             : $"- [ ] {firstNextAction.Trim()}\n";
 
         var body =
-            $"## Outcome Vision\n{(string.IsNullOrWhiteSpace(outcome) ? "_Define what done looks like._" : outcome.Trim())}\n\n" +
+            $"## Outcome Vision\n{(string.IsNullOrWhiteSpace(outcome) ? "" : outcome.Trim() + "\n")}\n" +
             $"## Next Actions\n{nextActionLine}\n" +
             "## Waiting For\n\n" +
             "## Notes & Links\n";
@@ -464,7 +569,7 @@ public sealed class VaultService : IDisposable
         };
 
         var body =
-            $"## Standards & Focus\n{(string.IsNullOrWhiteSpace(standards) ? "_Ongoing standard to maintain._" : standards.Trim())}\n\n" +
+            $"## Standards & Focus\n{(string.IsNullOrWhiteSpace(standards) ? "" : standards.Trim() + "\n")}\n" +
             "## Recurring Rituals\n\n" +
             "## Notes & Links\n";
 
@@ -505,6 +610,7 @@ public sealed class VaultService : IDisposable
     public void ArchiveItem(ParaItem item)
     {
         if (item.Category == ParaCategory.Archives) return;
+        var entry = BeginUndoCapture($"Archive \"{item.Title}\"");
         WithSuppressedWatcher(() =>
         {
             if (item.Category is ParaCategory.Projects or ParaCategory.Areas)
@@ -514,8 +620,10 @@ public sealed class VaultService : IDisposable
                 Directory.CreateDirectory(destParent);
                 var destSlug = EnsureUniqueFolderSlug(destParent, item.Slug);
                 var destFolder = Path.Combine(destParent, destSlug);
+                SnapshotFolderForUndo(entry, item.FolderPath);
+                entry.DirectoriesToRemoveOnUndo.Add(destFolder);
                 UpdateStatusInFrontmatter(item.FilePath, "archived");
-                Directory.Move(item.FolderPath, destFolder);
+                SafeMoveDirectory(item.FolderPath, destFolder);
             }
             else if (item.Category == ParaCategory.Resources)
             {
@@ -523,6 +631,8 @@ public sealed class VaultService : IDisposable
                 Directory.CreateDirectory(destParent);
                 var destSlug = EnsureUniqueFileSlug(destParent, item.Slug, ".md");
                 var destFile = Path.Combine(destParent, destSlug + ".md");
+                entry.FileSnapshots[item.FilePath] = File.ReadAllBytes(item.FilePath);
+                entry.FileSnapshots[destFile] = null;
                 File.Move(item.FilePath, destFile);
             }
         });
@@ -533,6 +643,7 @@ public sealed class VaultService : IDisposable
     public void RestoreItem(ParaItem item)
     {
         if (item.Category != ParaCategory.Archives || item.ArchivedFrom == null) return;
+        var entry = BeginUndoCapture($"Restore \"{item.Title}\"");
         WithSuppressedWatcher(() =>
         {
             if (item.ArchivedFrom is ParaCategory.Projects or ParaCategory.Areas)
@@ -543,15 +654,20 @@ public sealed class VaultService : IDisposable
                 Directory.CreateDirectory(destParent);
                 var destSlug = EnsureUniqueFolderSlug(destParent, item.Slug);
                 var destFolder = Path.Combine(destParent, destSlug);
+                SnapshotFolderForUndo(entry, item.FolderPath);
+                entry.DirectoriesToRemoveOnUndo.Add(destFolder);
                 UpdateStatusInFrontmatter(item.FilePath, "active");
-                Directory.Move(item.FolderPath, destFolder);
+                SafeMoveDirectory(item.FolderPath, destFolder);
             }
             else if (item.ArchivedFrom == ParaCategory.Resources)
             {
                 var destParent = Path.Combine(ActiveVault.RootPath, "30_Resources");
                 Directory.CreateDirectory(destParent);
                 var destSlug = EnsureUniqueFileSlug(destParent, item.Slug, ".md");
-                File.Move(item.FilePath, Path.Combine(destParent, destSlug + ".md"));
+                var destFile = Path.Combine(destParent, destSlug + ".md");
+                entry.FileSnapshots[item.FilePath] = File.ReadAllBytes(item.FilePath);
+                entry.FileSnapshots[destFile] = null;
+                File.Move(item.FilePath, destFile);
             }
         });
         RefreshIndex();
@@ -560,6 +676,7 @@ public sealed class VaultService : IDisposable
 
     public void DeleteItem(ParaItem item)
     {
+        var entry = BeginUndoCapture($"Delete \"{item.Title}\"");
         WithSuppressedWatcher(() =>
         {
             var isFolderBacked =
@@ -568,11 +685,13 @@ public sealed class VaultService : IDisposable
 
             if (isFolderBacked && !string.IsNullOrWhiteSpace(item.FolderPath) && Directory.Exists(item.FolderPath))
             {
-                Directory.Delete(item.FolderPath, recursive: true);
+                SnapshotFolderForUndo(entry, item.FolderPath);
+                SafeDeleteDirectory(item.FolderPath);
             }
             else if (!string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath))
             {
-                File.Delete(item.FilePath);
+                entry.FileSnapshots[item.FilePath] = File.ReadAllBytes(item.FilePath);
+                SafeDeleteFile(item.FilePath);
             }
         });
         RefreshIndex();
@@ -611,8 +730,102 @@ public sealed class VaultService : IDisposable
 
     public void SaveMarkdownFile(string filePath, string content)
     {
+        BeginUndoCapture($"Save {Path.GetFileName(filePath)}", filePath);
         WithSuppressedWatcher(() => File.WriteAllText(filePath, content));
         RefreshIndex();
+    }
+
+    public void UpdateParaItemDetails(
+        ParaItem item,
+        string? newTitle = null,
+        string? newStatus = null,
+        string? newAreaSlug = null,
+        DateOnly? newDueDate = null,
+        bool updateDueDate = false,
+        string? newOutcomeOrFocus = null,
+        string? newResourceBody = null)
+    {
+        if (!File.Exists(item.FilePath)) return;
+        BeginUndoCapture($"Update \"{item.Title}\"", item.FilePath);
+
+        WithSuppressedWatcher(() =>
+        {
+            var raw = File.ReadAllText(item.FilePath);
+            var doc = MarkdownParser.ParseFrontmatter(raw);
+
+            if (!string.IsNullOrWhiteSpace(newTitle))
+                doc.Frontmatter["title"] = newTitle.Trim();
+            if (!string.IsNullOrWhiteSpace(newStatus))
+                doc.Frontmatter["status"] = newStatus.Trim();
+            if (newAreaSlug != null)
+            {
+                if (string.IsNullOrWhiteSpace(newAreaSlug)) doc.Frontmatter.Remove("area");
+                else doc.Frontmatter["area"] = newAreaSlug.Trim();
+            }
+            if (updateDueDate)
+            {
+                if (newDueDate.HasValue)
+                    doc.Frontmatter["due"] = newDueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                else
+                    doc.Frontmatter.Remove("due");
+            }
+
+            var body = doc.Body;
+            if (item.Category == ParaCategory.Resources || item.ArchivedFrom == ParaCategory.Resources)
+            {
+                if (newResourceBody != null)
+                    body = newResourceBody;
+            }
+            else if (newOutcomeOrFocus != null)
+            {
+                var heading = (item.Category == ParaCategory.Areas || item.ArchivedFrom == ParaCategory.Areas)
+                    ? "Standards & Focus"
+                    : "Outcome Vision";
+                body = ReplaceSectionBody(body, heading, newOutcomeOrFocus.Trim());
+            }
+
+            File.WriteAllText(item.FilePath, MarkdownParser.WriteFrontmatter(doc.Frontmatter, doc.Tags, body));
+        });
+
+        RefreshIndex();
+        _eventBus.PublishToast($"Saved {item.Title}");
+    }
+
+    private static string ReplaceSectionBody(string body, string headingTitle, string newSectionContent)
+    {
+        var lines = body.Replace("\r\n", "\n").Split('\n').ToList();
+        var startIdx = -1;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].StartsWith("## ", StringComparison.Ordinal) &&
+                string.Equals(lines[i][3..].Trim(), headingTitle, StringComparison.OrdinalIgnoreCase))
+            {
+                startIdx = i;
+                break;
+            }
+        }
+
+        var contentLines = string.IsNullOrWhiteSpace(newSectionContent)
+            ? new List<string>()
+            : newSectionContent.Replace("\r\n", "\n").Split('\n').ToList();
+
+        if (startIdx < 0)
+        {
+            var prefix = new List<string> { $"## {headingTitle}" };
+            prefix.AddRange(contentLines);
+            prefix.Add(string.Empty);
+            prefix.AddRange(lines);
+            return string.Join("\n", prefix);
+        }
+
+        var endIdx = startIdx + 1;
+        while (endIdx < lines.Count && !lines[endIdx].StartsWith("## ", StringComparison.Ordinal))
+            endIdx++;
+
+        lines.RemoveRange(startIdx + 1, endIdx - (startIdx + 1));
+        var insert = new List<string>(contentLines) { string.Empty };
+        lines.InsertRange(startIdx + 1, insert);
+        return string.Join("\n", lines);
     }
 
     public void RecordWeeklyReviewCompleted(string notes)
@@ -802,8 +1015,97 @@ public sealed class VaultService : IDisposable
     private void WithSuppressedWatcher(Action action)
     {
         _suppressWatcher = true;
+        var prevRaising = _watcher?.EnableRaisingEvents ?? false;
+        if (_watcher != null) _watcher.EnableRaisingEvents = false;
         try { action(); }
-        finally { _suppressWatcher = false; }
+        finally
+        {
+            if (_watcher != null) _watcher.EnableRaisingEvents = prevRaising;
+            _suppressWatcher = false;
+        }
+    }
+
+    /// <summary>
+    /// OneDrive / Windows Defender / Explorer can hold transient handles on directories right after file deletes.
+    /// Clears read-only attributes and retries briefly without crashing the app.
+    /// </summary>
+    private static void SafeDeleteDirectory(string path)
+    {
+        if (!Directory.Exists(path)) return;
+
+        foreach (var file in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+            SafeDeleteFile(file);
+
+        int[] delaysMs = { 40, 80, 150, 250, 400 };
+        for (var attempt = 0; attempt <= delaysMs.Length; attempt++)
+        {
+            try
+            {
+                if (!Directory.Exists(path)) return;
+                File.SetAttributes(path, FileAttributes.Normal);
+                Directory.Delete(path, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == delaysMs.Length) return;
+                Thread.Sleep(delaysMs[attempt]);
+            }
+        }
+    }
+
+    private static void SafeDeleteFile(string path)
+    {
+        if (!File.Exists(path)) return;
+        int[] delaysMs = { 30, 75, 150 };
+        for (var attempt = 0; attempt <= delaysMs.Length; attempt++)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == delaysMs.Length) return;
+                Thread.Sleep(delaysMs[attempt]);
+            }
+        }
+    }
+
+    private static void SafeMoveDirectory(string source, string destination)
+    {
+        int[] delaysMs = { 40, 100, 200, 350 };
+        for (var attempt = 0; attempt <= delaysMs.Length; attempt++)
+        {
+            try
+            {
+                Directory.Move(source, destination);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == delaysMs.Length)
+                {
+                    // Fallback: copy files to destination then best-effort remove source
+                    CopyDirectoryRecursive(source, destination);
+                    SafeDeleteDirectory(source);
+                    return;
+                }
+                Thread.Sleep(delaysMs[attempt]);
+            }
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        foreach (var dir in Directory.GetDirectories(source))
+            CopyDirectoryRecursive(dir, Path.Combine(destination, Path.GetFileName(dir)));
     }
 
     private static void EnsureFile(string path, string defaultContent)
@@ -820,27 +1122,43 @@ public sealed class VaultService : IDisposable
         File.WriteAllLines(filePath, lines);
     }
 
-    private static void InsertLineAfter(string filePath, int lineIndex, string newLine)
+    private static void ReplaceBlockInFile(string filePath, int startLineIndex, int existingLineCount, List<string> newLines)
+    {
+        var lines = File.ReadAllLines(filePath).ToList();
+        if (startLineIndex < 0 || startLineIndex >= lines.Count) return;
+        var count = Math.Clamp(existingLineCount, 1, lines.Count - startLineIndex);
+        lines.RemoveRange(startLineIndex, count);
+        lines.InsertRange(startLineIndex, newLines);
+        File.WriteAllLines(filePath, lines);
+    }
+
+    private static void InsertLinesAfter(string filePath, int lineIndex, List<string> newLines)
     {
         var lines = File.ReadAllLines(filePath).ToList();
         var insertAt = Math.Clamp(lineIndex + 1, 0, lines.Count);
-        lines.Insert(insertAt, newLine);
+        lines.InsertRange(insertAt, newLines);
         File.WriteAllLines(filePath, lines);
     }
 
-    private static void DeleteLineFromFile(string filePath, int lineIndex)
+    private static void DeleteBlockFromFile(string filePath, int startLineIndex, int lineCount)
     {
         var lines = File.ReadAllLines(filePath).ToList();
-        if (lineIndex < 0 || lineIndex >= lines.Count) return;
-        lines.RemoveAt(lineIndex);
+        if (startLineIndex < 0 || startLineIndex >= lines.Count) return;
+        var count = Math.Clamp(lineCount, 1, lines.Count - startLineIndex);
+        lines.RemoveRange(startLineIndex, count);
         File.WriteAllLines(filePath, lines);
     }
 
-    private static void AppendUnderHeading(string filePath, string headingTitle, string lineToInsert)
+    private static void AppendUnderHeading(string filePath, string headingTitle, string lineToInsert) =>
+        AppendLinesUnderHeading(filePath, headingTitle, new List<string> { lineToInsert });
+
+    private static void AppendLinesUnderHeading(string filePath, string headingTitle, List<string> linesToInsert)
     {
         if (!File.Exists(filePath))
         {
-            File.WriteAllText(filePath, $"# {headingTitle}\n\n## {headingTitle}\n{lineToInsert}\n");
+            var initial = new List<string> { $"# {headingTitle}", string.Empty, $"## {headingTitle}" };
+            initial.AddRange(linesToInsert);
+            File.WriteAllLines(filePath, initial);
             return;
         }
 
@@ -861,17 +1179,16 @@ public sealed class VaultService : IDisposable
             if (lines.Count > 0 && !string.IsNullOrWhiteSpace(lines[^1]))
                 lines.Add(string.Empty);
             lines.Add($"## {headingTitle}");
-            lines.Add(lineToInsert);
+            lines.AddRange(linesToInsert);
         }
         else
         {
             var insertAt = headingIdx + 1;
             while (insertAt < lines.Count && !lines[insertAt].StartsWith("## ", StringComparison.Ordinal))
                 insertAt++;
-            // Back up over trailing blank lines before the next heading
             while (insertAt > headingIdx + 1 && string.IsNullOrWhiteSpace(lines[insertAt - 1]))
                 insertAt--;
-            lines.Insert(insertAt, lineToInsert);
+            lines.InsertRange(insertAt, linesToInsert);
         }
 
         File.WriteAllLines(filePath, lines);

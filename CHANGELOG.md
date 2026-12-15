@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to **Lighthouse** are documented in this file.
+
+## [Unreleased]
+
+### Fixed
+- **Crash on Deleting/Archiving Folders in OneDrive Vaults**: Paused `FileSystemWatcher` during mutations and added retry-with-backoff `SafeDeleteDirectory` / `SafeMoveDirectory` in `VaultService` and `BookmarkStore` (plus a global `DispatcherUnhandledException` guard) so transient OneDrive/Windows file locks never crash Lighthouse.
+
+### Added
+- **Editable Task Links & Emails**: The shared **Edit Task (`✎`)** dialog now displays all links attached to a task with editable **Label** and **URL** fields, per-link remove (`✕`), and a **＋ Add Link** button to attach additional web, email (`outlook://`), or file links.
+- **Smart Rich-Text Paste (`SmartMarkdownPaste`) & Clickable Detail Links**: Pasting rich HTML from browsers, Outlook, Teams, or Word into any Lighthouse input automatically converts `<a href="...">` hyperlinks and bullet lists into clean Markdown `[Label](url)` (hold `Shift` for plain text), and `[Label](url)` links inside task details render as clickable links on task cards.
+- **Vault-Level Undo (`Ctrl+Z` + Toast `↶ Undo`)**: Added a 25-step file-snapshot undo stack in `VaultService` covering task edits/toggles/deletes, inbox capture/clarify (coalesced into a single undo step), and PARA updates/archive/restore/delete — accessible via the inline **`↶ Undo`** toast button, `Ctrl+Z`, `☰` Menu, and `Ctrl+K` Command Palette.
+- **Multi-resolution Application & Installer Icon**: Generated `Assets/Lighthouse.ico` (`16–256px`) and wired it into `Lighthouse.exe` and Inno Setup (`installer/Lighthouse.iss`).
+- **Inline Visual PARA Editing**: Edit Project Target Due Date (`DatePicker`), Parent Area, Status, Outcome Vision, Area Standards & Focus, and Resource Notes directly in the visual card without touching raw Markdown.
+- **Full Task Editing (`✎`)**: Click `✎` on any task row across GTD and PARA views to edit Title, Details/Context Notes, Due Date (`DatePicker`), Defer/Tickler Date (`DatePicker`), `@Context`, Time, Energy, Waiting On, and Recurrence in a themed modal dialog.
+- **GTD Clarify Wizard Improvements**: Added WPF `DatePicker` for Due Date, multi-line `Details / Context Notes` (persisted as indented `  > ` Markdown lines), and explicit **💾 Save Changes (Keep in Inbox)** draft persistence.
+- **AI Skills (`skills/`)**: Created modular `SKILL.md` guides for GTD, PARA, Bookmarks, MindMapper, and Themes in `Documents\Lighthouse\skills\` and `skills/`.
+- **GitHub Release Publishing**: Added opt-in `-GitHubRelease` (plus `-Draft` and `-Prerelease`) switch to `publish.ps1`.
+- **`.gitignore`**: Added `.NET` / WPF `.gitignore` and untracked previously committed `bin/` and `obj/` build outputs.
+
+## [0.1.2] — 2026-12-15
+
+### Added
+- **Bookmarks Capsule Board (`Lighthouse.Plugin.Bookmarks`)**:
+  - Rowless responsive **Masonry layout** (`MasonryPanel`) with `Auto` or `1–6` board columns, per-capsule column spans (`↔1×/2×/3×`), and per-capsule inner columns (`▦A / ▦2–6`).
+  - Color-coded capsule borders (via shared `ColorPickerPopup`), per-capsule & global **Icon Grid / Compact List** switching, async locally cached website favicons, compact clickable subfolder chips with drill-down breadcrumbs, collapse/expand (`▾`/`▸`), and drag-and-drop for both bookmark links and folder capsules.
+  - **Two-way Browser Import & Export** supporting Edge, Chrome, Brave, Vivaldi, Opera Chromium JSON (with path confirmation and automatic `.bak` backups on export) and universal Netscape `.html`.
+- **Clean `☰` Hamburger Menu**: Moved Vault Switcher, Rename Vault, Add Vault, Open in VS Code, Refresh, Seed Starter, Theme toggle, Theme Studio, and Plugins into a sleek themed floating menu.
+- **Taskbar-Safe Maximize & Zero WinForms Dialogs**: Added `WM_GETMINMAXINFO` work-area maximize handling and replaced all `MessageBox.Show` / standard dialogs with frameless themed WPF modals (`ThemedDialog`).
+
+## [0.1.0] — 2026-12-14
+
+### Added
+- **Core Platform (`Lighthouse.Core` & `Lighthouse.UI`)**: Multi-vault Markdown + YAML frontmatter engine (`settings.json` stored in `Documents\Lighthouse\`), live `FileSystemWatcher` sync, decoupled plugin host with live enable/disable toggles and external DLL discovery (`plugins/`).
+- **GTD Plugin (`Lighthouse.Plugin.Gtd`)**: Inbox & Clarify Wizard, Next Actions (`@context`/Energy filters), Waiting For, Calendar & Tickler, Someday/Maybe, Completed Work Log (`done:YYYY-MM-DD` + Markdown standup export), and Weekly Review.
+- **PARA Plugin (`Lighthouse.Plugin.Para`)**: Projects (10–15 active target + `⚠ Needs Next Action` badges), Areas, Resources, Archives, drag-and-drop `.msg`/`.eml`/file attachments, and Archive/Restore/Delete.
+- **MindMapper Plugin (`lighthouse.plugin.MindMapper`)**: Ported vector MindMapper canvas as a first-class plugin with `.mmap` file handling, cross-plugin *New Mind Map* actions on PARA Projects/Areas, and GTD Inbox / Next Action promotion.
+- **Theme Studio Plugin (`Lighthouse.Plugin.Themes`)**: Frameless `WindowChrome` themed top bar, 8 curated palettes, 60-30-10 Color Theory Harmony generator, harmony-constrained randomization, and click-to-customize HSL color picker saved to `themes.json`.
+- **Build & Packaging (`run.ps1`, `publish.ps1`, `installer/Lighthouse.iss`)**: Single-file Portable, Slim, and Inno Setup 6 Windows Installer targets with automatic versioning.

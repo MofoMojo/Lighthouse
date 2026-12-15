@@ -79,8 +79,13 @@ public sealed class InboxView : UserControl
 
         _clarifyHost = UiKit.Card(new TextBlock { Text = "Select an inbox item to clarify." }, new Thickness(18), new Thickness(0));
         _clarifyHost.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetColumn(_clarifyHost, 2);
-        split.Children.Add(_clarifyHost);
+        var clarifyScroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = _clarifyHost
+        };
+        Grid.SetColumn(clarifyScroll, 2);
+        split.Children.Add(clarifyScroll);
 
         Grid.SetRow(split, 2);
         root.Children.Add(split);
@@ -157,7 +162,22 @@ public sealed class InboxView : UserControl
             tb.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
             info.Children.Add(tb);
 
+            if (!string.IsNullOrWhiteSpace(item.Details))
+            {
+                var dTb = new TextBlock { Text = item.Details, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, MaxHeight = 36, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0) };
+                dTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+                info.Children.Add(dTb);
+            }
+
             var meta = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            if (!string.IsNullOrWhiteSpace(item.Context))
+                meta.Children.Add(UiKit.Pill(item.Context, "#DCFCE7", "#166534"));
+            if (item.DueDate.HasValue)
+                meta.Children.Add(UiKit.Pill("📅 " + item.DueDate.Value.ToString("yyyy-MM-dd"), "#FEF3C7", "#92400E"));
+            if (!string.IsNullOrWhiteSpace(item.TimeEstimate))
+                meta.Children.Add(UiKit.Pill("⏱ " + item.TimeEstimate, "#F1F5F9", "#475569"));
+            if (!string.IsNullOrWhiteSpace(item.Energy))
+                meta.Children.Add(UiKit.Pill("⚡ " + item.Energy, "#F1F5F9", "#475569"));
             if (item.CapturedDate.HasValue)
                 meta.Children.Add(UiKit.Pill("Captured " + item.CapturedDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#475569"));
             foreach (var link in item.Links)
@@ -192,13 +212,35 @@ public sealed class InboxView : UserControl
         heading.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
         sp.Children.Add(heading);
 
+        var step1Hint = new TextBlock
+        {
+            Text = "Step 1: Refine title, notes, and metadata — click Save Draft to keep in Inbox, or pick a destination below to move it.",
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 10)
+        };
+        step1Hint.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(step1Hint);
+
         var paraEnabled = _host.IsPluginEnabled("lighthouse.plugin.para");
 
         var titleBox = UiKit.StyledTextBox("Concrete next action or project title...", 220);
         titleBox.Text = item.Text;
         var titleField = UiKit.LabeledField("Action / Outcome Title", titleBox);
-        titleField.Margin = new Thickness(0, 10, 0, 10);
+        titleField.Margin = new Thickness(0, 0, 0, 10);
         sp.Children.Add(titleField);
+
+        var detailsBox = UiKit.StyledTextBox("Add extra context, background notes, acceptance criteria, or paste email details...", 220);
+        detailsBox.AcceptsReturn = true;
+        detailsBox.TextWrapping = TextWrapping.Wrap;
+        detailsBox.MinHeight = 68;
+        detailsBox.MaxHeight = 130;
+        detailsBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        detailsBox.VerticalContentAlignment = VerticalAlignment.Top;
+        detailsBox.Text = item.Details ?? string.Empty;
+        var detailsField = UiKit.LabeledField("Details / Context Notes", detailsBox);
+        detailsField.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(detailsField);
 
         // Metadata pickers
         var metaGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
@@ -212,7 +254,7 @@ public sealed class InboxView : UserControl
         var ctxCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 5, 6, 5) };
         ctxCombo.Items.Add("");
         foreach (var c in snap.Config.Contexts) ctxCombo.Items.Add(c);
-        ctxCombo.SelectedIndex = 1;
+        ctxCombo.Text = !string.IsNullOrWhiteSpace(item.Context) ? item.Context : (snap.Config.Contexts.FirstOrDefault() ?? "");
         var ctxField = UiKit.LabeledField("@Context (where/tool)", ctxCombo);
         Grid.SetColumn(ctxField, 0);
         metaGrid.Children.Add(ctxField);
@@ -235,58 +277,90 @@ public sealed class InboxView : UserControl
         sp.Children.Add(metaGrid);
 
         var extraGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
         extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var dueBox = UiKit.StyledTextBox("YYYY-MM-DD", 80);
-        var dueField = UiKit.LabeledField("Due Date", dueBox);
+        var dueDock = new DockPanel();
+        var duePicker = new DatePicker
+        {
+            SelectedDate = item.DueDate?.ToDateTime(TimeOnly.MinValue),
+            Padding = new Thickness(4, 3, 4, 3),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        var clearDueBtn = UiKit.SecondaryButton("✕", (_, _) => duePicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+        clearDueBtn.Padding = new Thickness(6, 3, 6, 3);
+        clearDueBtn.ToolTip = "Clear due date";
+        DockPanel.SetDock(clearDueBtn, Dock.Right);
+        dueDock.Children.Add(clearDueBtn);
+        dueDock.Children.Add(duePicker);
+        var dueField = UiKit.LabeledField("Due Date", dueDock);
         Grid.SetColumn(dueField, 0);
         extraGrid.Children.Add(dueField);
 
         var timeCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 5, 6, 5) };
         foreach (var t in new[] { "", "5m", "15m", "30m", "60m" }) timeCombo.Items.Add(t);
+        timeCombo.Text = item.TimeEstimate ?? string.Empty;
         var timeField = UiKit.LabeledField("Time Estimate", timeCombo);
         Grid.SetColumn(timeField, 2);
         extraGrid.Children.Add(timeField);
 
         var energyCombo = new ComboBox { Padding = new Thickness(6, 5, 6, 5) };
         foreach (var e in new[] { "", "low", "med", "high" }) energyCombo.Items.Add(e);
+        energyCombo.SelectedItem = item.Energy ?? "";
         var energyField = UiKit.LabeledField("Energy", energyCombo);
         Grid.SetColumn(energyField, 4);
         extraGrid.Children.Add(energyField);
         sp.Children.Add(extraGrid);
 
         var waitingBox = UiKit.StyledTextBox("Person's name (only if delegating)...", 160);
+        waitingBox.Text = item.WaitingFor ?? string.Empty;
         var waitField = UiKit.LabeledField("Waiting On (Delegate)", waitingBox);
-        waitField.Margin = new Thickness(0, 0, 0, 12);
+        waitField.Margin = new Thickness(0, 0, 0, 10);
         sp.Children.Add(waitField);
+
+        // Explicit Save Draft button so edits persist in Inbox without moving the item yet!
+        var saveDraftRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        saveDraftRow.Children.Add(UiKit.SecondaryButton("💾 Save Changes (Keep in Inbox)", (_, _) =>
+        {
+            item.Text = string.IsNullOrWhiteSpace(titleBox.Text) ? item.Text : titleBox.Text.Trim();
+            item.Details = string.IsNullOrWhiteSpace(detailsBox.Text) ? null : detailsBox.Text.Trim();
+            item.Context = string.IsNullOrWhiteSpace(ctxCombo.Text) ? null : ctxCombo.Text.Trim();
+            item.DueDate = duePicker.SelectedDate.HasValue ? DateOnly.FromDateTime(duePicker.SelectedDate.Value) : null;
+            item.TimeEstimate = string.IsNullOrWhiteSpace(timeCombo.Text) ? null : timeCombo.Text.Trim();
+            item.Energy = string.IsNullOrWhiteSpace(energyCombo.SelectedItem?.ToString()) ? null : energyCombo.SelectedItem?.ToString();
+            item.WaitingFor = string.IsNullOrWhiteSpace(waitingBox.Text) ? null : waitingBox.Text.Trim();
+            _host.Vault.UpdateInboxItem(item);
+        }));
+        sp.Children.Add(saveDraftRow);
 
         GtdTask BuildTask(bool completed = false)
         {
-            DateOnly? due = DateOnly.TryParseExact(dueBox.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+            DateOnly? due = duePicker.SelectedDate.HasValue ? DateOnly.FromDateTime(duePicker.SelectedDate.Value) : null;
+            var energyVal = energyCombo.SelectedItem?.ToString();
             return new GtdTask
             {
                 Title = titleBox.Text.Trim(),
+                Details = string.IsNullOrWhiteSpace(detailsBox.Text) ? null : detailsBox.Text.Trim(),
                 IsCompleted = completed,
                 DoneDate = completed ? DateOnly.FromDateTime(DateTime.Today) : null,
                 Context = string.IsNullOrWhiteSpace(ctxCombo.Text) ? null : ctxCombo.Text.Trim(),
                 DueDate = due,
                 TimeEstimate = string.IsNullOrWhiteSpace(timeCombo.Text) ? null : timeCombo.Text.Trim(),
-                Energy = string.IsNullOrWhiteSpace(energyCombo.Text) ? null : energyCombo.Text.Trim(),
+                Energy = string.IsNullOrWhiteSpace(energyVal) ? null : energyVal.Trim(),
                 Links = new List<LinkRef>(item.Links)
             };
         }
 
         // Actionable buttons
-        var actLabel = new TextBlock { Text = "ACTIONABLE", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 6) };
+        var actLabel = new TextBlock { Text = "STEP 2 — CLARIFY & MOVE (ACTIONABLE)", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 6) };
         actLabel.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
         sp.Children.Add(actLabel);
 
         var row1 = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        row1.Children.Add(UiKit.PrimaryButton("→ Next Action", (_, _) =>
+        row1.Children.Add(UiKit.PrimaryButton("→ Move to Next Actions", (_, _) =>
         {
             var t = BuildTask();
             var selectedProjTitle = projCombo.SelectedIndex > 0 ? projCombo.SelectedItem?.ToString() : null;
@@ -330,7 +404,7 @@ public sealed class InboxView : UserControl
         {
             row1.Children.Add(UiKit.SecondaryButton("📁 New PARA Project", (_, _) =>
             {
-                _host.Vault.CreateProject(titleBox.Text.Trim(), dueDate: BuildTask().DueDate);
+                _host.Vault.CreateProject(titleBox.Text.Trim(), dueDate: BuildTask().DueDate, outcome: detailsBox.Text.Trim());
                 _host.Vault.RemoveInboxItem(item);
             }, new Thickness(0, 0, 6, 6)));
         }
@@ -356,6 +430,7 @@ public sealed class InboxView : UserControl
             row2.Children.Add(UiKit.SecondaryButton("📚 Save as Resource", (_, _) =>
             {
                 var body = $"# {titleBox.Text.Trim()}\n\n" +
+                    (string.IsNullOrWhiteSpace(detailsBox.Text) ? "" : detailsBox.Text.Trim() + "\n\n") +
                     string.Join("\n", item.Links.Select(l => $"- [{l.Label}]({l.Target})"));
                 _host.Vault.CreateResource(titleBox.Text.Trim(), body);
                 _host.Vault.RemoveInboxItem(item);
