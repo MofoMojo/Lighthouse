@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyDescriptionAttribute("P.A.R.A. (Projects, Areas, Resources, Archives) Explorer Plugin for Lighthouse")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+c4850fec60f2b854efac36bd1a373e52fc5beaba")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+c6976760e37b130288a3f36706c3f7593b7556f6")]
 [assembly: System.Reflection.AssemblyProductAttribute("Lighthouse")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Lighthouse.Plugin.Para")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]
