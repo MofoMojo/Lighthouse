@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <Product>Lighthouse</Product>
+    <Description>Local-first Plugin-Driven GTD + PARA + MindMapping Command Center</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lighthouse.Core\Lighthouse.Core.csproj" />
+    <ProjectReference Include="..\Lighthouse.UI\Lighthouse.UI.csproj" />
+    <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Gtd\Lighthouse.Plugin.Gtd.csproj" />
+    <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Para\Lighthouse.Plugin.Para.csproj" />
+    <ProjectReference Include="..\Plugins\lighthouse.plugin.MindMapper\lighthouse.plugin.MindMapper.csproj" />
+    <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Bookmarks\Lighthouse.Plugin.Bookmarks.csproj" />
+    <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Themes\Lighthouse.Plugin.Themes.csproj" />
+  </ItemGroup>
+
+</Project>

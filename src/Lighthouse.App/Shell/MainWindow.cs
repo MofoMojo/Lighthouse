@@ -1,0 +1,747 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Shell;
+using System.Windows.Threading;
+using Lighthouse.App.Plugins;
+using Lighthouse.App.Themes;
+using Lighthouse.Core.Models;
+using Lighthouse.Core.Plugins;
+using Lighthouse.Core.Themes;
+using Lighthouse.Core.Vault;
+using Lighthouse.Plugin.Gtd;
+using Lighthouse.Plugin.Para;
+using lighthouse.plugin.MindMapper;
+using Lighthouse.Plugin.Bookmarks;
+using Lighthouse.Plugin.Themes;
+using Lighthouse.UI;
+using Microsoft.Win32;
+
+namespace Lighthouse.App.Shell;
+
+public sealed class MainWindow : Window
+{
+    private readonly VaultEventBus _events = new();
+    private readonly VaultService _vault;
+    private readonly PluginHost _host;
+    private readonly ThemeServiceHost _themeService;
+
+    private readonly Button _hamburgerBtn;
+    private readonly TextBlock _vaultPillText;
+    private readonly StackPanel _navPanel;
+    private readonly ContentControl _contentHost;
+    private readonly Border _toastBanner;
+    private readonly TextBlock _toastText;
+    private readonly DispatcherTimer _toastTimer;
+    private readonly Button _maxRestoreBtn;
+    private readonly Border _windowFrame;
+
+    private string _activeViewId = "gtd.inbox";
+
+    public MainWindow()
+    {
+        Title = "Lighthouse — GTD · PARA · MindMapper";
+        Width = 1320;
+        Height = 840;
+        MinWidth = 960;
+        MinHeight = 620;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.CanResize;
+        Icon = CreateLighthouseWindowIcon();
+        SetResourceReference(BackgroundProperty, "SurfaceBrush");
+
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 48,
+            ResizeBorderThickness = new Thickness(6),
+            GlassFrameThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(0),
+            UseAeroCaptionButtons = false
+        });
+
+        _vault = new VaultService(_events);
+        _host = new PluginHost(_vault, _events);
+
+        // Initialize Vaults & Theme Service
+        _vault.Initialize();
+        _themeService = new ThemeServiceHost(_vault);
+        _host.RegisterService<IThemeService>(_themeService);
+        _themeService.ApplyTheme(_themeService.ActiveTheme, persist: false);
+
+        // Register Core Shell Commands & Plugins Manager View
+        _host.RegisterView(new PluginViewDescriptor
+        {
+            Id = "core.plugins",
+            Title = "Plugins",
+            Icon = "🔌",
+            Section = NavSection.Tools,
+            Order = 99,
+            BadgeProvider = _ => _host.LoadedPlugins.Count.ToString(),
+            CreateView = _ => new PluginsView(_host)
+        });
+
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.quick-capture",
+            Title = "Quick Capture to Inbox",
+            Category = "Core",
+            ShortcutHint = "Ctrl+N",
+            Execute = OpenQuickCapture
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.open-vscode",
+            Title = "Open Active Vault in VS Code",
+            Category = "Core",
+            Execute = () => _host.OpenInVsCode(_vault.ActiveVault.RootPath)
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.toggle-theme",
+            Title = "Toggle Light / Dark Theme",
+            Category = "Core",
+            Execute = ToggleTheme
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.refresh-vault",
+            Title = "Refresh Vault Markdown Index",
+            Category = "Core",
+            ShortcutHint = "F5",
+            Execute = () => { _vault.RefreshIndex(); _host.ShowToast("Vault index refreshed"); }
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.seed-starter",
+            Title = "Seed Starter Example Items into Active Vault",
+            Category = "Core",
+            Execute = () => _vault.SeedStarterContentIntoActiveVault()
+        });
+
+        // Load Built-in Plugins + External DLL Plugins from /plugins
+        _host.LoadPlugin(new GtdPlugin());
+        _host.LoadPlugin(new ParaPlugin());
+        _host.LoadPlugin(new MindMapperPlugin());
+        _host.LoadPlugin(new BookmarksPlugin());
+        _host.LoadPlugin(new ThemePlugin());
+        _host.LoadExternalPlugins();
+
+        // Build Shell Layout (wrapped in frame border so maximized padding prevents clipping)
+        var rootGrid = new Grid();
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        // Integrated Custom Titlebar + Top Toolbar
+        var topBorder = new Border
+        {
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(14, 0, 6, 0)
+        };
+        topBorder.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        topBorder.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+
+        var topDock = new DockPanel { LastChildFill = false, VerticalAlignment = VerticalAlignment.Center };
+
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+        _hamburgerBtn = HeaderBtn("☰", (_, _) => OpenHamburgerMenu(), "Menu — Vaults, VS Code, Appearance & Plugins");
+        _hamburgerBtn.Margin = new Thickness(0, 0, 10, 0);
+        _hamburgerBtn.Padding = new Thickness(9, 4, 9, 4);
+        _hamburgerBtn.FontSize = 15;
+        _hamburgerBtn.BorderThickness = new Thickness(0);
+        _hamburgerBtn.Background = Brushes.Transparent;
+        brand.Children.Add(_hamburgerBtn);
+
+        brand.Children.Add(CreateLighthouseMark(22));
+        var logo = new TextBlock { Text = "Lighthouse", FontSize = 17, FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        logo.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        brand.Children.Add(logo);
+
+        _vaultPillText = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        _vaultPillText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        var vaultPillBtn = new Button
+        {
+            Content = _vaultPillText,
+            Padding = new Thickness(9, 3, 9, 3),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand,
+            ToolTip = "Active vault (click to switch or manage)"
+        };
+        WindowChrome.SetIsHitTestVisibleInChrome(vaultPillBtn, true);
+        vaultPillBtn.SetResourceReference(Control.BackgroundProperty, "SubtleBrush");
+        vaultPillBtn.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+        vaultPillBtn.Click += (_, _) => OpenHamburgerMenu();
+        brand.Children.Add(vaultPillBtn);
+
+        DockPanel.SetDock(brand, Dock.Left);
+        topDock.Children.Add(brand);
+
+        var rightBar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var capBtn = HeaderBtn("＋ Capture", (_, _) => OpenQuickCapture(), "Quick Capture to Inbox (Ctrl+N)");
+        capBtn.SetResourceReference(Control.BackgroundProperty, "AccentBrush");
+        capBtn.Foreground = Brushes.White;
+        capBtn.BorderThickness = new Thickness(0);
+        capBtn.FontWeight = FontWeights.SemiBold;
+        rightBar.Children.Add(capBtn);
+        rightBar.Children.Add(HeaderBtn("⌘", (_, _) => OpenCommandPalette(), "Command Palette (Ctrl+K)"));
+
+        // Visual separator before window controls
+        var sep = new Border { Width = 1, Height = 20, Margin = new Thickness(10, 0, 4, 0) };
+        sep.SetResourceReference(Border.BackgroundProperty, "BorderBrush");
+        rightBar.Children.Add(sep);
+
+        rightBar.Children.Add(WindowCtrlBtn("─", (_, _) => WindowState = WindowState.Minimized, "Minimize"));
+        _maxRestoreBtn = WindowCtrlBtn("☐", (_, _) => ToggleMaximize(), "Maximize / Restore");
+        rightBar.Children.Add(_maxRestoreBtn);
+        var closeBtn = WindowCtrlBtn("✕", (_, _) => Close(), "Close");
+        closeBtn.MouseEnter += (_, _) => { closeBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DC2626")); closeBtn.Foreground = Brushes.White; };
+        closeBtn.MouseLeave += (_, _) => { closeBtn.Background = Brushes.Transparent; closeBtn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush"); };
+        rightBar.Children.Add(closeBtn);
+
+        DockPanel.SetDock(rightBar, Dock.Right);
+        topDock.Children.Add(rightBar);
+
+        topBorder.Child = topDock;
+        Grid.SetRow(topBorder, 0);
+        rootGrid.Children.Add(topBorder);
+
+        // Body: Left Sidebar + Main Content
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var sidebarBorder = new Border { BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(10, 14, 10, 14) };
+        sidebarBorder.SetResourceReference(Border.BackgroundProperty, "SidebarBrush");
+        sidebarBorder.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+
+        _navPanel = new StackPanel();
+        sidebarBorder.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _navPanel };
+        Grid.SetColumn(sidebarBorder, 0);
+        body.Children.Add(sidebarBorder);
+
+        var contentOverlay = new Grid();
+        _contentHost = new ContentControl();
+        contentOverlay.Children.Add(_contentHost);
+
+        // Toast Banner
+        _toastText = new TextBlock { Foreground = Brushes.White, FontSize = 12.5, FontWeight = FontWeights.Medium };
+        _toastBanner = new Border
+        {
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E293B")),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 8, 14, 8),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 20, 20),
+            Visibility = Visibility.Collapsed,
+            Child = _toastText
+        };
+        contentOverlay.Children.Add(_toastBanner);
+
+        Grid.SetColumn(contentOverlay, 1);
+        body.Children.Add(contentOverlay);
+
+        Grid.SetRow(body, 1);
+        rootGrid.Children.Add(body);
+
+        _windowFrame = new Border { BorderThickness = new Thickness(1), Child = rootGrid };
+        _windowFrame.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+        Content = _windowFrame;
+
+        StateChanged += (_, _) =>
+        {
+            var isMax = WindowState == WindowState.Maximized;
+            _windowFrame.BorderThickness = isMax ? new Thickness(0) : new Thickness(1);
+            _maxRestoreBtn.Content = isMax ? "❐" : "☐";
+        };
+
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(handle)?.AddHook(WndProc);
+        };
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.8) };
+        _toastTimer.Tick += (_, _) => { _toastBanner.Visibility = Visibility.Collapsed; _toastTimer.Stop(); };
+
+        // Wire Event Bus
+        _events.VaultChanged += snap => Dispatcher.Invoke(() => RenderSidebar(snap));
+        _events.ActiveVaultSwitched += _ => Dispatcher.Invoke(() =>
+        {
+            RefreshVaultSwitcher();
+            NavigateTo(_activeViewId);
+        });
+        _events.NavigateRequested += (id, param) => Dispatcher.Invoke(() => NavigateTo(id, param));
+        _events.ToastRequested += msg => Dispatcher.Invoke(() => ShowToast(msg));
+        _host.PluginsChanged += () => Dispatcher.Invoke(() =>
+        {
+            RenderSidebar(_vault.CurrentSnapshot);
+            if (!_host.Views.Any(v => v.Id.Equals(_activeViewId, StringComparison.OrdinalIgnoreCase)))
+                NavigateTo("core.plugins");
+        });
+
+        PreviewKeyDown += OnGlobalKeyDown;
+        Closed += (_, _) => _vault.Dispose();
+
+        RefreshVaultSwitcher();
+        RenderSidebar(_vault.CurrentSnapshot);
+        NavigateTo(_host.Views.Any(v => v.Id == "gtd.inbox") ? "gtd.inbox" : "core.plugins");
+    }
+
+    private void OnGlobalKeyDown(object sender, KeyEventArgs e)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if (ctrl && e.Key == Key.N) { OpenQuickCapture(); e.Handled = true; }
+        else if (ctrl && e.Key == Key.K) { OpenCommandPalette(); e.Handled = true; }
+        else if (e.Key == Key.F5) { _vault.RefreshIndex(); ShowToast("Vault refreshed"); e.Handled = true; }
+    }
+
+    private void NavigateTo(string viewId, object? parameter = null)
+    {
+        var desc = _host.Views.FirstOrDefault(v => v.Id.Equals(viewId, StringComparison.OrdinalIgnoreCase));
+        if (desc == null) return;
+        _activeViewId = desc.Id;
+        _contentHost.Content = desc.CreateView(parameter);
+        RenderSidebar(_vault.CurrentSnapshot);
+    }
+
+    private void RenderSidebar(VaultSnapshot snap)
+    {
+        _navPanel.Children.Clear();
+        var sections = new (NavSection Sec, string Label)[]
+        {
+            (NavSection.Gtd, "GETTING THINGS DONE"),
+            (NavSection.Para, "P.A.R.A. VAULT"),
+            (NavSection.Tools, "TOOLS & PLUGINS")
+        };
+
+        foreach (var (sec, label) in sections)
+        {
+            var views = _host.Views.Where(v => v.Section == sec).OrderBy(v => v.Order).ToList();
+            if (views.Count == 0) continue;
+
+            var hdr = new TextBlock
+            {
+                Text = label,
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Margin = new Thickness(10, 10, 6, 5)
+            };
+            hdr.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            _navPanel.Children.Add(hdr);
+
+            foreach (var v in views)
+            {
+                var isActive = v.Id.Equals(_activeViewId, StringComparison.OrdinalIgnoreCase);
+                var badge = v.BadgeProvider?.Invoke(snap);
+
+                var row = new DockPanel();
+                if (!string.IsNullOrEmpty(badge))
+                {
+                    var pill = new Border
+                    {
+                        Background = isActive
+                            ? new SolidColorBrush(Color.FromArgb(60, 255, 255, 255))
+                            : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0")),
+                        CornerRadius = new CornerRadius(9),
+                        Padding = new Thickness(7, 1, 7, 1),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock
+                        {
+                            Text = badge,
+                            FontSize = 11,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = isActive ? Brushes.White : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"))
+                        }
+                    };
+                    DockPanel.SetDock(pill, Dock.Right);
+                    row.Children.Add(pill);
+                }
+
+                var lbl = new TextBlock
+                {
+                    Text = $"{v.Icon}  {v.Title}",
+                    FontSize = 13,
+                    FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                if (isActive) lbl.Foreground = Brushes.White;
+                else lbl.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+                row.Children.Add(lbl);
+
+                var btn = new Button
+                {
+                    Content = row,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 1, 0, 1),
+                    BorderThickness = new Thickness(0),
+                    Cursor = Cursors.Hand
+                };
+                if (isActive) btn.SetResourceReference(Control.BackgroundProperty, "AccentBrush");
+                else btn.Background = Brushes.Transparent;
+
+                var viewId = v.Id;
+                btn.Click += (_, _) => NavigateTo(viewId);
+                _navPanel.Children.Add(btn);
+            }
+        }
+    }
+
+    private void RefreshVaultSwitcher()
+    {
+        _vaultPillText.Text = _vault.ActiveVault.Name;
+        Title = $"Lighthouse — {_vault.ActiveVault.Name}";
+    }
+
+    private void OpenHamburgerMenu()
+    {
+        Popup? popup = null;
+        var sp = new StackPanel { Width = 250 };
+
+        void AddSectionHeader(string text)
+        {
+            var tb = new TextBlock
+            {
+                Text = text,
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Margin = new Thickness(8, 8, 8, 4)
+            };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp.Children.Add(tb);
+        }
+
+        void AddDivider()
+        {
+            var d = new Border { Height = 1, Margin = new Thickness(4, 6, 4, 4) };
+            d.SetResourceReference(Border.BackgroundProperty, "BorderBrush");
+            sp.Children.Add(d);
+        }
+
+        void AddMenuItem(string label, Action action, bool bold = false)
+        {
+            var tb = new TextBlock
+            {
+                Text = label,
+                FontSize = 13,
+                FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, bold ? "AccentBrush" : "TextPrimaryBrush");
+
+            var btn = new Button
+            {
+                Content = tb,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 1, 0, 1),
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand
+            };
+            btn.Click += (_, _) =>
+            {
+                if (popup != null) popup.IsOpen = false;
+                action();
+            };
+            sp.Children.Add(btn);
+        }
+
+        AddSectionHeader("VAULTS");
+        foreach (var v in _vault.Settings.Vaults)
+        {
+            var isCurrent = v.Id == _vault.ActiveVault.Id;
+            var vid = v.Id;
+            AddMenuItem(isCurrent ? $"✓  {v.Name}" : $"     {v.Name}", () => _vault.SwitchVault(vid), bold: isCurrent);
+        }
+        AddMenuItem("✎  Rename Active Vault…", RenameActiveVault);
+        AddMenuItem("＋  Add / Open Vault Folder…", AddNewVault);
+
+        AddDivider();
+        AddSectionHeader("WORKSPACE");
+        AddMenuItem("📝  Open Vault in VS Code", () => _host.OpenInVsCode(_vault.ActiveVault.RootPath));
+        AddMenuItem("🔄  Refresh Vault Index (F5)", () => { _vault.RefreshIndex(); ShowToast("Vault refreshed"); });
+        AddMenuItem("🌱  Seed Starter Examples", () => _vault.SeedStarterContentIntoActiveVault());
+
+        AddDivider();
+        AddSectionHeader("APPEARANCE & SYSTEM");
+        AddMenuItem(_themeService.ActiveTheme.IsDark ? "☀  Switch to Light Mode" : "🌙  Switch to Dark Mode", ToggleTheme);
+        if (_host.IsPluginEnabled(ThemePlugin.PluginId))
+            AddMenuItem("🎨  Theme Studio", () => NavigateTo("tools.themes"));
+        AddMenuItem("🔌  Manage Plugins", () => NavigateTo("core.plugins"));
+
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(11),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8),
+            Margin = new Thickness(8),
+            Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.28, Color = Colors.Black },
+            Child = sp
+        };
+        border.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+
+        popup = new Popup
+        {
+            PlacementTarget = _hamburgerBtn,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            Child = border
+        };
+        popup.IsOpen = true;
+    }
+
+    private void RenameActiveVault()
+    {
+        var current = _vault.ActiveVault;
+        var next = ThemedDialog.Prompt(
+            this,
+            "Rename Vault",
+            "New display name for this vault",
+            initialValue: current.Name,
+            placeholder: "e.g. Work, Personal, Client...",
+            confirmLabel: "Save");
+
+        if (!string.IsNullOrWhiteSpace(next))
+            _vault.RenameVault(current.Id, next);
+    }
+
+    private void AddNewVault()
+    {
+        var dlg = new OpenFolderDialog { Title = "Select or Create a Folder for the New Markdown Vault" };
+        if (dlg.ShowDialog(this) != true) return;
+        var name = System.IO.Path.GetFileName(dlg.FolderName.TrimEnd('\\', '/'));
+        if (string.IsNullOrWhiteSpace(name)) name = "Vault";
+        _vault.AddVault(name, dlg.FolderName);
+        RefreshVaultSwitcher();
+        ShowToast($"Switched to vault: {name}");
+    }
+
+    private void OpenQuickCapture()
+    {
+        var dlg = new QuickCaptureDialog(_vault, this);
+        dlg.ShowDialog();
+    }
+
+    private void OpenCommandPalette()
+    {
+        var dlg = new CommandPaletteDialog(_host.Commands, this);
+        dlg.ShowDialog();
+    }
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void ToggleTheme()
+    {
+        var next = _themeService.ActiveTheme.IsDark ? "Clean Light" : "Dark Studio";
+        _themeService.ApplyThemeByName(next);
+        ShowToast($"Theme: {_themeService.ActiveTheme.Name}");
+    }
+
+    private void ShowToast(string message)
+    {
+        _toastText.Text = message;
+        _toastBanner.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private static Button HeaderBtn(string text, RoutedEventHandler onClick, string? tip = null)
+    {
+        var btn = new Button
+        {
+            Content = text,
+            Padding = new Thickness(11, 5, 11, 5),
+            Margin = new Thickness(6, 0, 0, 0),
+            FontSize = 12.5,
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(1),
+            ToolTip = tip
+        };
+        WindowChrome.SetIsHitTestVisibleInChrome(btn, true);
+        btn.SetResourceReference(Control.BackgroundProperty, "SubtleBrush");
+        btn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+        btn.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+        btn.Click += onClick;
+        return btn;
+    }
+
+    private static Button WindowCtrlBtn(string symbol, RoutedEventHandler onClick, string tip)
+    {
+        var btn = new Button
+        {
+            Content = symbol,
+            Width = 36,
+            Height = 32,
+            Margin = new Thickness(2, 0, 0, 0),
+            FontSize = 13,
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            ToolTip = tip
+        };
+        WindowChrome.SetIsHitTestVisibleInChrome(btn, true);
+        btn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+        btn.Click += onClick;
+        return btn;
+    }
+
+    private static Viewbox CreateLighthouseMark(double size)
+    {
+        var canvas = new Canvas { Width = 32, Height = 32 };
+
+        // Light beams (amber glow)
+        var beamBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
+        canvas.Children.Add(new System.Windows.Shapes.Polygon
+        {
+            Points = new PointCollection { new(12, 8), new(2, 4), new(2, 12) },
+            Fill = beamBrush,
+            Opacity = 0.75
+        });
+        canvas.Children.Add(new System.Windows.Shapes.Polygon
+        {
+            Points = new PointCollection { new(20, 8), new(30, 4), new(30, 12) },
+            Fill = beamBrush,
+            Opacity = 0.75
+        });
+
+        // Lantern dome & room
+        var accent = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4F46E5"));
+        canvas.Children.Add(new System.Windows.Shapes.Polygon
+        {
+            Points = new PointCollection { new(16, 2), new(11.5, 6), new(20.5, 6) },
+            Fill = accent
+        });
+        canvas.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Width = 7,
+            Height = 4.5,
+            Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FDE68A")),
+            Stroke = accent,
+            StrokeThickness = 1
+        });
+        Canvas.SetLeft(canvas.Children[^1], 12.5);
+        Canvas.SetTop(canvas.Children[^1], 6);
+
+        // Tower body
+        canvas.Children.Add(new System.Windows.Shapes.Polygon
+        {
+            Points = new PointCollection { new(12.5, 10.5), new(19.5, 10.5), new(22, 27), new(10, 27) },
+            Fill = accent
+        });
+
+        // White stripe on tower
+        canvas.Children.Add(new System.Windows.Shapes.Polygon
+        {
+            Points = new PointCollection { new(11.8, 16), new(20.2, 16), new(20.8, 20.5), new(11.2, 20.5) },
+            Fill = Brushes.White
+        });
+
+        // Base
+        var baseRect = new System.Windows.Shapes.Rectangle
+        {
+            Width = 18,
+            Height = 3,
+            RadiusX = 1.5,
+            RadiusY = 1.5,
+            Fill = accent
+        };
+        Canvas.SetLeft(baseRect, 7);
+        Canvas.SetTop(baseRect, 27);
+        canvas.Children.Add(baseRect);
+
+        return new Viewbox { Width = size, Height = size, Child = canvas, VerticalAlignment = VerticalAlignment.Center };
+    }
+
+    private static ImageSource CreateLighthouseWindowIcon()
+    {
+        var group = new DrawingGroup();
+        var accent = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4F46E5"));
+        var amber = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
+        var lantern = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FDE68A"));
+
+        group.Children.Add(new GeometryDrawing(amber, null, Geometry.Parse("M 12,8 L 2,4 L 2,12 Z")));
+        group.Children.Add(new GeometryDrawing(amber, null, Geometry.Parse("M 20,8 L 30,4 L 30,12 Z")));
+        group.Children.Add(new GeometryDrawing(accent, null, Geometry.Parse("M 16,2 L 11.5,6 L 20.5,6 Z")));
+        group.Children.Add(new GeometryDrawing(lantern, new Pen(accent, 1), new RectangleGeometry(new Rect(12.5, 6, 7, 4.5))));
+        group.Children.Add(new GeometryDrawing(accent, null, Geometry.Parse("M 12.5,10.5 L 19.5,10.5 L 22,27 L 10,27 Z")));
+        group.Children.Add(new GeometryDrawing(Brushes.White, null, Geometry.Parse("M 11.8,16 L 20.2,16 L 20.8,20.5 L 11.2,20.5 Z")));
+        group.Children.Add(new GeometryDrawing(accent, null, new RectangleGeometry(new Rect(7, 27, 18, 3), 1.5, 1.5)));
+
+        var img = new DrawingImage(group);
+        img.Freeze();
+        return img;
+    }
+
+    // ==================== WM_GETMINMAXINFO (Taskbar-Safe Maximize) ====================
+
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 0x00000002;
+
+    private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmGetMinMaxInfo)
+        {
+            var mmi = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero)
+            {
+                var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    var rcWork = info.rcWork;
+                    var rcMonitor = info.rcMonitor;
+                    mmi.ptMaxPosition.x = Math.Abs(rcWork.left - rcMonitor.left);
+                    mmi.ptMaxPosition.y = Math.Abs(rcWork.top - rcMonitor.top);
+                    mmi.ptMaxSize.x = Math.Abs(rcWork.right - rcWork.left);
+                    mmi.ptMaxSize.y = Math.Abs(rcWork.bottom - rcWork.top);
+                    Marshal.StructureToPtr(mmi, lParam, true);
+                    handled = true;
+                }
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinPoint { public int x; public int y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinRect { public int left; public int top; public int right; public int bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public WinPoint ptReserved;
+        public WinPoint ptMaxSize;
+        public WinPoint ptMaxPosition;
+        public WinPoint ptMinTrackSize;
+        public WinPoint ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MonitorInfo
+    {
+        public int cbSize;
+        public WinRect rcMonitor;
+        public WinRect rcWork;
+        public uint dwFlags;
+    }
+}

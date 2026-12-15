@@ -1,0 +1,199 @@
+{
+  "format": 1,
+  "restore": {
+    "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\Lighthouse.Plugin.Bookmarks.csproj": {}
+  },
+  "projects": {
+    "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj",
+        "projectName": "Lighthouse.Core",
+        "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj",
+        "packagesPath": "C:\\Users\\stuar\\.nuget\\packages\\",
+        "outputPath": "I:\\Repos\\OTB\\src\\Lighthouse.Core\\obj\\",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "C:\\Users\\stuar\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0": {
+            "targetAlias": "net8.0",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        }
+      },
+      "frameworks": {
+        "net8.0": {
+          "targetAlias": "net8.0",
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.428/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj",
+        "projectName": "Lighthouse.UI",
+        "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj",
+        "packagesPath": "C:\\Users\\stuar\\.nuget\\packages\\",
+        "outputPath": "I:\\Repos\\OTB\\src\\Lighthouse.UI\\obj\\",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "C:\\Users\\stuar\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj": {
+                "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        }
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            },
+            "Microsoft.WindowsDesktop.App.WPF": {
+              "privateAssets": "none"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.428/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    },
+    "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\Lighthouse.Plugin.Bookmarks.csproj": {
+      "version": "0.1.0",
+      "restore": {
+        "projectUniqueName": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\Lighthouse.Plugin.Bookmarks.csproj",
+        "projectName": "Lighthouse.Plugin.Bookmarks",
+        "projectPath": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\Lighthouse.Plugin.Bookmarks.csproj",
+        "packagesPath": "C:\\Users\\stuar\\.nuget\\packages\\",
+        "outputPath": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\obj\\",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "C:\\Users\\stuar\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {
+              "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj": {
+                "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj"
+              },
+              "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj": {
+                "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj"
+              }
+            }
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        }
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            },
+            "Microsoft.WindowsDesktop.App.WPF": {
+              "privateAssets": "none"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.428/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    }
+  }
+}

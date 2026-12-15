@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <Product>Lighthouse</Product>
+    <Description>Getting Things Done (GTD) Visual Workflow Plugin for Lighthouse</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Lighthouse.Core\Lighthouse.Core.csproj" />
+    <ProjectReference Include="..\..\Lighthouse.UI\Lighthouse.UI.csproj" />
+  </ItemGroup>
+
+</Project>

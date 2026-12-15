@@ -1,0 +1,923 @@
+using System.Globalization;
+using System.Text.Json;
+using Lighthouse.Core.Markdown;
+using Lighthouse.Core.Models;
+using Lighthouse.Core.Plugins;
+
+namespace Lighthouse.Core.Vault;
+
+public sealed class VaultService : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly string _settingsPath;
+    private readonly IVaultEventBus _eventBus;
+    private readonly object _syncLock = new();
+    private FileSystemWatcher? _watcher;
+    private Timer? _debounceTimer;
+    private bool _suppressWatcher;
+
+    public AppSettings Settings { get; private set; } = new();
+    public VaultEntry ActiveVault { get; private set; } = new();
+    public VaultSnapshot CurrentSnapshot { get; private set; } = new();
+
+    public VaultService(IVaultEventBus eventBus, string? settingsPathOverride = null)
+    {
+        _eventBus = eventBus;
+        _settingsPath = settingsPathOverride ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "Lighthouse",
+            "settings.json");
+    }
+
+    public void Initialize()
+    {
+        LoadSettings();
+        if (Settings.Vaults.Count == 0)
+        {
+            var baseDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "Lighthouse");
+
+            var work = new VaultEntry
+            {
+                Name = "Work",
+                RootPath = Path.Combine(baseDir, "Work"),
+                AccentHex = "#4F46E5"
+            };
+
+            Settings.Vaults.Add(work);
+            Settings.ActiveVaultId = work.Id;
+            SaveSettings();
+
+            EnsureVaultScaffold(work, seedStarterContent: true);
+        }
+
+        var active = Settings.Vaults.FirstOrDefault(v => v.Id == Settings.ActiveVaultId) ?? Settings.Vaults[0];
+        SwitchVault(active.Id);
+    }
+
+    public VaultEntry AddVault(string name, string rootPath, string accentHex = "#4F46E5")
+    {
+        var entry = new VaultEntry
+        {
+            Name = name.Trim(),
+            RootPath = rootPath.Trim(),
+            AccentHex = accentHex
+        };
+        Settings.Vaults.Add(entry);
+        SaveSettings();
+        EnsureVaultScaffold(entry, seedStarterContent: false);
+        SwitchVault(entry.Id);
+        return entry;
+    }
+
+    public void SwitchVault(string vaultId)
+    {
+        var target = Settings.Vaults.FirstOrDefault(v => v.Id == vaultId);
+        if (target == null) return;
+
+        ActiveVault = target;
+        Settings.ActiveVaultId = target.Id;
+        SaveSettings();
+
+        EnsureVaultScaffold(target, seedStarterContent: false);
+        StartWatcher(target.RootPath);
+        RefreshIndex();
+        _eventBus.PublishActiveVaultSwitched(target);
+    }
+
+    public void RenameVault(string vaultId, string newName)
+    {
+        var trimmed = newName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)) return;
+        var target = Settings.Vaults.FirstOrDefault(v => v.Id == vaultId);
+        if (target == null) return;
+
+        target.Name = trimmed;
+        SaveSettings();
+
+        // Keep .lighthouse/vault.json in sync
+        var cfgPath = Path.Combine(target.RootPath, ".lighthouse", "vault.json");
+        if (Directory.Exists(Path.GetDirectoryName(cfgPath)))
+        {
+            WithSuppressedWatcher(() =>
+            {
+                var cfg = LoadVaultConfig(target.RootPath);
+                cfg.Name = trimmed;
+                File.WriteAllText(cfgPath, JsonSerializer.Serialize(cfg, JsonOptions));
+            });
+        }
+
+        if (ActiveVault.Id == target.Id)
+        {
+            RefreshIndex();
+            _eventBus.PublishActiveVaultSwitched(target);
+        }
+        _eventBus.PublishToast($"Renamed vault to: {trimmed}");
+    }
+
+    public bool IsPluginEnabled(string pluginId) =>
+        !Settings.DisabledPluginIds.Contains(pluginId, StringComparer.OrdinalIgnoreCase);
+
+    public void SetPluginEnabled(string pluginId, bool enabled)
+    {
+        Settings.DisabledPluginIds.RemoveAll(id => id.Equals(pluginId, StringComparison.OrdinalIgnoreCase));
+        if (!enabled)
+            Settings.DisabledPluginIds.Add(pluginId);
+        SaveSettings();
+    }
+
+    public void SetTheme(string theme)
+    {
+        Settings.Theme = theme;
+        SaveSettings();
+    }
+
+    public VaultSnapshot RefreshIndex()
+    {
+        lock (_syncLock)
+        {
+            var root = ActiveVault.RootPath;
+            var config = LoadVaultConfig(root);
+            var snap = new VaultSnapshot
+            {
+                Vault = ActiveVault,
+                Config = config,
+                IndexedAt = DateTime.Now
+            };
+
+            // 1. Inbox
+            var inboxFile = GetInboxFilePath(root);
+            if (File.Exists(inboxFile))
+            {
+                snap.InboxItems = MarkdownParser.ParseInboxItems(inboxFile, File.ReadAllText(inboxFile));
+            }
+
+            // 2. Projects
+            var projectsDir = Path.Combine(root, "10_Projects");
+            if (Directory.Exists(projectsDir))
+            {
+                foreach (var dir in Directory.GetDirectories(projectsDir))
+                {
+                    var item = ParseParaFolder(dir, ParaCategory.Projects, null);
+                    if (item != null)
+                    {
+                        snap.Projects.Add(item);
+                        snap.AllTasks.AddRange(item.Tasks);
+                        snap.MindMapFiles.AddRange(item.MindMapPaths);
+                    }
+                }
+            }
+
+            // 3. Areas
+            var areasDir = Path.Combine(root, "20_Areas");
+            if (Directory.Exists(areasDir))
+            {
+                foreach (var dir in Directory.GetDirectories(areasDir))
+                {
+                    var item = ParseParaFolder(dir, ParaCategory.Areas, null);
+                    if (item != null)
+                    {
+                        snap.Areas.Add(item);
+                        snap.AllTasks.AddRange(item.Tasks);
+                        snap.MindMapFiles.AddRange(item.MindMapPaths);
+                    }
+                }
+            }
+
+            // 4. Resources
+            var resourcesDir = Path.Combine(root, "30_Resources");
+            if (Directory.Exists(resourcesDir))
+            {
+                foreach (var file in Directory.GetFiles(resourcesDir, "*.md", SearchOption.AllDirectories))
+                {
+                    var item = ParseResourceFile(file, ParaCategory.Resources, null);
+                    snap.Resources.Add(item);
+                }
+                snap.MindMapFiles.AddRange(Directory.GetFiles(resourcesDir, "*.mmap", SearchOption.AllDirectories));
+            }
+
+            // 5. Archives
+            var archivesDir = Path.Combine(root, "40_Archives");
+            if (Directory.Exists(archivesDir))
+            {
+                var archProj = Path.Combine(archivesDir, "Projects");
+                if (Directory.Exists(archProj))
+                {
+                    foreach (var dir in Directory.GetDirectories(archProj))
+                    {
+                        var item = ParseParaFolder(dir, ParaCategory.Archives, ParaCategory.Projects);
+                        if (item != null) snap.Archives.Add(item);
+                    }
+                }
+                var archAreas = Path.Combine(archivesDir, "Areas");
+                if (Directory.Exists(archAreas))
+                {
+                    foreach (var dir in Directory.GetDirectories(archAreas))
+                    {
+                        var item = ParseParaFolder(dir, ParaCategory.Archives, ParaCategory.Areas);
+                        if (item != null) snap.Archives.Add(item);
+                    }
+                }
+                var archRes = Path.Combine(archivesDir, "Resources");
+                if (Directory.Exists(archRes))
+                {
+                    foreach (var file in Directory.GetFiles(archRes, "*.md", SearchOption.AllDirectories))
+                        snap.Archives.Add(ParseResourceFile(file, ParaCategory.Archives, ParaCategory.Resources));
+                }
+            }
+
+            // 6. Standalone GTD lists
+            ParseListFile(Path.Combine(root, "_lists", "next-actions.md"), GtdListKind.NextAction, snap);
+            ParseListFile(Path.Combine(root, "_lists", "waiting-for.md"), GtdListKind.WaitingFor, snap);
+            ParseListFile(Path.Combine(root, "_lists", "someday-maybe.md"), GtdListKind.SomedayMaybe, snap);
+            ParseListFile(Path.Combine(root, "_lists", "calendar.md"), GtdListKind.Calendar, snap);
+
+            // Also pick up any standalone mind maps in _mindmaps
+            var mmDir = Path.Combine(root, "_mindmaps");
+            if (Directory.Exists(mmDir))
+                snap.MindMapFiles.AddRange(Directory.GetFiles(mmDir, "*.mmap", SearchOption.AllDirectories));
+
+            snap.MindMapFiles = snap.MindMapFiles.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f).ToList();
+            snap.Projects = snap.Projects.OrderBy(p => p.DueDate ?? DateOnly.MaxValue).ThenBy(p => p.Title).ToList();
+            snap.Areas = snap.Areas.OrderBy(a => a.Title).ToList();
+            snap.Resources = snap.Resources.OrderByDescending(r => r.LastModified).ToList();
+            snap.Archives = snap.Archives.OrderByDescending(a => a.LastModified).ToList();
+
+            CurrentSnapshot = snap;
+            _eventBus.PublishVaultChanged(snap);
+            return snap;
+        }
+    }
+
+    public void EnsureVaultScaffold(VaultEntry vault, bool seedStarterContent)
+    {
+        var root = vault.RootPath;
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(Path.Combine(root, ".lighthouse"));
+        Directory.CreateDirectory(Path.Combine(root, "00_Inbox"));
+        Directory.CreateDirectory(Path.Combine(root, "10_Projects"));
+        Directory.CreateDirectory(Path.Combine(root, "20_Areas"));
+        Directory.CreateDirectory(Path.Combine(root, "30_Resources"));
+        Directory.CreateDirectory(Path.Combine(root, "40_Archives", "Projects"));
+        Directory.CreateDirectory(Path.Combine(root, "40_Archives", "Areas"));
+        Directory.CreateDirectory(Path.Combine(root, "40_Archives", "Resources"));
+        Directory.CreateDirectory(Path.Combine(root, "_lists"));
+        Directory.CreateDirectory(Path.Combine(root, "_mindmaps"));
+
+        var cfgPath = Path.Combine(root, ".lighthouse", "vault.json");
+        if (!File.Exists(cfgPath))
+        {
+            var cfg = new VaultConfig { Name = vault.Name };
+            File.WriteAllText(cfgPath, JsonSerializer.Serialize(cfg, JsonOptions));
+        }
+
+        EnsureFile(GetInboxFilePath(root), "# Inbox\n\n> Capture everything that has your attention. Clarify into GTD & PARA during review.\n\n");
+        EnsureFile(Path.Combine(root, "_lists", "next-actions.md"), "# Next Actions\n\n## Next Actions\n\n");
+        EnsureFile(Path.Combine(root, "_lists", "waiting-for.md"), "# Waiting For\n\n## Waiting For\n\n");
+        EnsureFile(Path.Combine(root, "_lists", "someday-maybe.md"), "# Someday / Maybe\n\n## Someday / Maybe\n\n");
+        EnsureFile(Path.Combine(root, "_lists", "calendar.md"), "# Calendar\n\n## Calendar\n\n");
+
+        if (seedStarterContent && Directory.GetDirectories(Path.Combine(root, "10_Projects")).Length == 0)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var nextWeek = DateOnly.FromDateTime(DateTime.Today.AddDays(7)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            File.AppendAllText(GetInboxFilePath(root),
+                $"- [ ] Brainstorm my top 3 active projects for this quarter captured:{today}\n" +
+                $"- [ ] Link key ongoing email threads to their PARA projects captured:{today}\n");
+
+            var starterArea = Path.Combine(root, "20_Areas", "core-responsibilities");
+            Directory.CreateDirectory(starterArea);
+            File.WriteAllText(Path.Combine(starterArea, "_area.md"),
+                $"---\ntitle: Core Responsibilities\ntype: area\nstatus: active\ncreated: {today}\ntags: [work, focus]\n---\n\n" +
+                "## Standards & Focus\nKeep active commitments visible, reviewed weekly, and backed by clear next actions.\n\n" +
+                "## Recurring Rituals\n" +
+                "- [ ] Run GTD Weekly Review @computer time:30m energy:med every:weekly\n");
+
+            var starterProj = Path.Combine(root, "10_Projects", "setup-lighthouse-workflow");
+            Directory.CreateDirectory(starterProj);
+            File.WriteAllText(Path.Combine(starterProj, "_project.md"),
+                $"---\ntitle: Set Up Lighthouse Workflow\ntype: project\nstatus: active\narea: core-responsibilities\ndue: {nextWeek}\ncreated: {today}\ntags: [gtd, para]\n---\n\n" +
+                "## Outcome Vision\nHave my current projects, inbox, and weekly review running smoothly in Markdown.\n\n" +
+                "## Next Actions\n" +
+                $"- [ ] Clarify the items sitting in Inbox @computer time:10m energy:low due:{today}\n" +
+                "- [ ] Add my real active projects (aim for 10-15 max) @work time:15m energy:med\n\n" +
+                "## Waiting For\n\n" +
+                "## Notes & Links\n");
+        }
+    }
+
+    public void SeedStarterContentIntoActiveVault()
+    {
+        WithSuppressedWatcher(() => EnsureVaultScaffold(ActiveVault, seedStarterContent: true));
+        RefreshIndex();
+        _eventBus.PublishToast("Starter example items seeded!");
+    }
+
+    public void QuickCapture(string text, IEnumerable<LinkRef>? links = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var linkText = links == null
+            ? string.Empty
+            : string.Concat(links.Where(l => !string.IsNullOrWhiteSpace(l.Target))
+                .Select(l => $" [{(string.IsNullOrWhiteSpace(l.Label) ? l.Target : l.Label)}]({l.Target})"));
+
+        var line = $"- [ ] {text.Trim()}{linkText} captured:{today}";
+        WithSuppressedWatcher(() =>
+        {
+            var inboxPath = GetInboxFilePath(ActiveVault.RootPath);
+            var existing = File.Exists(inboxPath) ? File.ReadAllText(inboxPath) : "# Inbox\n\n";
+            if (!existing.EndsWith('\n')) existing += "\n";
+            File.WriteAllText(inboxPath, existing + line + "\n");
+        });
+        RefreshIndex();
+        _eventBus.PublishToast("Captured to Inbox");
+    }
+
+    public void RemoveInboxItem(InboxItem item)
+    {
+        WithSuppressedWatcher(() => DeleteLineFromFile(item.FilePath, item.LineIndex));
+        RefreshIndex();
+    }
+
+    public void ToggleTask(GtdTask task)
+    {
+        task.IsCompleted = !task.IsCompleted;
+        task.DoneDate = task.IsCompleted ? DateOnly.FromDateTime(DateTime.Today) : null;
+
+        WithSuppressedWatcher(() =>
+        {
+            ReplaceLineInFile(task.FilePath, task.LineIndex, MarkdownParser.FormatTaskLine(task));
+
+            // If recurring and just completed, append a fresh unchecked copy right below
+            if (task.IsCompleted && !string.IsNullOrWhiteSpace(task.Recurrence))
+            {
+                var next = new GtdTask
+                {
+                    Title = task.Title,
+                    IsCompleted = false,
+                    Context = task.Context,
+                    TimeEstimate = task.TimeEstimate,
+                    Energy = task.Energy,
+                    Recurrence = task.Recurrence,
+                    DueDate = ComputeNextRecurrenceDate(task.DueDate ?? DateOnly.FromDateTime(DateTime.Today), task.Recurrence),
+                    Tags = new List<string>(task.Tags),
+                    Links = new List<LinkRef>(task.Links)
+                };
+                InsertLineAfter(task.FilePath, task.LineIndex, MarkdownParser.FormatTaskLine(next));
+            }
+        });
+        RefreshIndex();
+        _eventBus.PublishTaskToggled(task);
+    }
+
+    public void UpdateTask(GtdTask task)
+    {
+        WithSuppressedWatcher(() => ReplaceLineInFile(task.FilePath, task.LineIndex, MarkdownParser.FormatTaskLine(task)));
+        RefreshIndex();
+    }
+
+    public void DeleteTask(GtdTask task)
+    {
+        WithSuppressedWatcher(() => DeleteLineFromFile(task.FilePath, task.LineIndex));
+        RefreshIndex();
+    }
+
+    public void AddTaskToList(GtdListKind listKind, GtdTask task)
+    {
+        var (file, heading) = listKind switch
+        {
+            GtdListKind.WaitingFor => (Path.Combine(ActiveVault.RootPath, "_lists", "waiting-for.md"), "Waiting For"),
+            GtdListKind.SomedayMaybe => (Path.Combine(ActiveVault.RootPath, "_lists", "someday-maybe.md"), "Someday / Maybe"),
+            GtdListKind.Calendar => (Path.Combine(ActiveVault.RootPath, "_lists", "calendar.md"), "Calendar"),
+            _ => (Path.Combine(ActiveVault.RootPath, "_lists", "next-actions.md"), "Next Actions")
+        };
+
+        AddTaskToFile(file, heading, task);
+    }
+
+    public void AddTaskToFile(string filePath, string sectionHeading, GtdTask task)
+    {
+        var formatted = MarkdownParser.FormatTaskLine(task);
+        WithSuppressedWatcher(() => AppendUnderHeading(filePath, sectionHeading, formatted));
+        RefreshIndex();
+    }
+
+    public ParaItem CreateProject(string title, string? areaSlug = null, DateOnly? dueDate = null, string? outcome = null, string? firstNextAction = null)
+    {
+        var slug = EnsureUniqueFolderSlug(Path.Combine(ActiveVault.RootPath, "10_Projects"), MarkdownParser.Slugify(title));
+        var folder = Path.Combine(ActiveVault.RootPath, "10_Projects", slug);
+        var file = Path.Combine(folder, "_project.md");
+        var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var fm = new Dictionary<string, string>
+        {
+            ["title"] = title.Trim(),
+            ["type"] = "project",
+            ["status"] = "active",
+            ["created"] = today
+        };
+        if (!string.IsNullOrWhiteSpace(areaSlug)) fm["area"] = areaSlug;
+        if (dueDate.HasValue) fm["due"] = dueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var nextActionLine = string.IsNullOrWhiteSpace(firstNextAction)
+            ? ""
+            : $"- [ ] {firstNextAction.Trim()}\n";
+
+        var body =
+            $"## Outcome Vision\n{(string.IsNullOrWhiteSpace(outcome) ? "_Define what done looks like._" : outcome.Trim())}\n\n" +
+            $"## Next Actions\n{nextActionLine}\n" +
+            "## Waiting For\n\n" +
+            "## Notes & Links\n";
+
+        WithSuppressedWatcher(() =>
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(file, MarkdownParser.WriteFrontmatter(fm, null, body));
+        });
+
+        var snap = RefreshIndex();
+        _eventBus.PublishToast($"Created project: {title.Trim()}");
+        return snap.Projects.First(p => p.Slug == slug);
+    }
+
+    public ParaItem CreateArea(string title, string? standards = null)
+    {
+        var slug = EnsureUniqueFolderSlug(Path.Combine(ActiveVault.RootPath, "20_Areas"), MarkdownParser.Slugify(title));
+        var folder = Path.Combine(ActiveVault.RootPath, "20_Areas", slug);
+        var file = Path.Combine(folder, "_area.md");
+        var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var fm = new Dictionary<string, string>
+        {
+            ["title"] = title.Trim(),
+            ["type"] = "area",
+            ["status"] = "active",
+            ["created"] = today
+        };
+
+        var body =
+            $"## Standards & Focus\n{(string.IsNullOrWhiteSpace(standards) ? "_Ongoing standard to maintain._" : standards.Trim())}\n\n" +
+            "## Recurring Rituals\n\n" +
+            "## Notes & Links\n";
+
+        WithSuppressedWatcher(() =>
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(file, MarkdownParser.WriteFrontmatter(fm, null, body));
+        });
+
+        var snap = RefreshIndex();
+        _eventBus.PublishToast($"Created area: {title.Trim()}");
+        return snap.Areas.First(a => a.Slug == slug);
+    }
+
+    public ParaItem CreateResource(string title, string? content = null, IEnumerable<string>? tags = null)
+    {
+        var dir = Path.Combine(ActiveVault.RootPath, "30_Resources");
+        Directory.CreateDirectory(dir);
+        var slug = EnsureUniqueFileSlug(dir, MarkdownParser.Slugify(title), ".md");
+        var file = Path.Combine(dir, slug + ".md");
+        var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var fm = new Dictionary<string, string>
+        {
+            ["title"] = title.Trim(),
+            ["type"] = "resource",
+            ["created"] = today
+        };
+
+        var body = string.IsNullOrWhiteSpace(content) ? $"# {title.Trim()}\n\n" : content.Trim() + "\n";
+
+        WithSuppressedWatcher(() => File.WriteAllText(file, MarkdownParser.WriteFrontmatter(fm, tags, body)));
+        var snap = RefreshIndex();
+        _eventBus.PublishToast($"Saved resource: {title.Trim()}");
+        return snap.Resources.First(r => r.FilePath.Equals(file, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public void ArchiveItem(ParaItem item)
+    {
+        if (item.Category == ParaCategory.Archives) return;
+        WithSuppressedWatcher(() =>
+        {
+            if (item.Category is ParaCategory.Projects or ParaCategory.Areas)
+            {
+                var sub = item.Category == ParaCategory.Projects ? "Projects" : "Areas";
+                var destParent = Path.Combine(ActiveVault.RootPath, "40_Archives", sub);
+                Directory.CreateDirectory(destParent);
+                var destSlug = EnsureUniqueFolderSlug(destParent, item.Slug);
+                var destFolder = Path.Combine(destParent, destSlug);
+                UpdateStatusInFrontmatter(item.FilePath, "archived");
+                Directory.Move(item.FolderPath, destFolder);
+            }
+            else if (item.Category == ParaCategory.Resources)
+            {
+                var destParent = Path.Combine(ActiveVault.RootPath, "40_Archives", "Resources");
+                Directory.CreateDirectory(destParent);
+                var destSlug = EnsureUniqueFileSlug(destParent, item.Slug, ".md");
+                var destFile = Path.Combine(destParent, destSlug + ".md");
+                File.Move(item.FilePath, destFile);
+            }
+        });
+        RefreshIndex();
+        _eventBus.PublishToast($"Archived: {item.Title}");
+    }
+
+    public void RestoreItem(ParaItem item)
+    {
+        if (item.Category != ParaCategory.Archives || item.ArchivedFrom == null) return;
+        WithSuppressedWatcher(() =>
+        {
+            if (item.ArchivedFrom is ParaCategory.Projects or ParaCategory.Areas)
+            {
+                var destParent = Path.Combine(
+                    ActiveVault.RootPath,
+                    item.ArchivedFrom == ParaCategory.Projects ? "10_Projects" : "20_Areas");
+                Directory.CreateDirectory(destParent);
+                var destSlug = EnsureUniqueFolderSlug(destParent, item.Slug);
+                var destFolder = Path.Combine(destParent, destSlug);
+                UpdateStatusInFrontmatter(item.FilePath, "active");
+                Directory.Move(item.FolderPath, destFolder);
+            }
+            else if (item.ArchivedFrom == ParaCategory.Resources)
+            {
+                var destParent = Path.Combine(ActiveVault.RootPath, "30_Resources");
+                Directory.CreateDirectory(destParent);
+                var destSlug = EnsureUniqueFileSlug(destParent, item.Slug, ".md");
+                File.Move(item.FilePath, Path.Combine(destParent, destSlug + ".md"));
+            }
+        });
+        RefreshIndex();
+        _eventBus.PublishToast($"Restored: {item.Title}");
+    }
+
+    public void DeleteItem(ParaItem item)
+    {
+        WithSuppressedWatcher(() =>
+        {
+            var isFolderBacked =
+                item.Category is ParaCategory.Projects or ParaCategory.Areas ||
+                (item.Category == ParaCategory.Archives && item.ArchivedFrom is ParaCategory.Projects or ParaCategory.Areas);
+
+            if (isFolderBacked && !string.IsNullOrWhiteSpace(item.FolderPath) && Directory.Exists(item.FolderPath))
+            {
+                Directory.Delete(item.FolderPath, recursive: true);
+            }
+            else if (!string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath))
+            {
+                File.Delete(item.FilePath);
+            }
+        });
+        RefreshIndex();
+        _eventBus.PublishToast($"Deleted: {item.Title}");
+    }
+
+    public LinkRef AttachFileToFolder(string targetFolder, string sourceFilePath)
+    {
+        var attachDir = Path.Combine(targetFolder, "_attachments");
+        Directory.CreateDirectory(attachDir);
+        var fileName = Path.GetFileName(sourceFilePath);
+        var destPath = Path.Combine(attachDir, fileName);
+        if (File.Exists(destPath))
+        {
+            var stem = Path.GetFileNameWithoutExtension(fileName);
+            var ext = Path.GetExtension(fileName);
+            destPath = Path.Combine(attachDir, $"{stem}-{DateTime.Now:yyyyMMddHHmmss}{ext}");
+        }
+        WithSuppressedWatcher(() => File.Copy(sourceFilePath, destPath));
+        RefreshIndex();
+        var rel = "./_attachments/" + Path.GetFileName(destPath);
+        return new LinkRef
+        {
+            Label = Path.GetFileName(destPath),
+            Target = rel,
+            Kind = MarkdownParser.ClassifyLink(rel)
+        };
+    }
+
+    public void AppendNoteLink(string markdownFilePath, LinkRef link)
+    {
+        var line = $"- [{link.Label}]({link.Target})";
+        WithSuppressedWatcher(() => AppendUnderHeading(markdownFilePath, "Notes & Links", line));
+        RefreshIndex();
+    }
+
+    public void SaveMarkdownFile(string filePath, string content)
+    {
+        WithSuppressedWatcher(() => File.WriteAllText(filePath, content));
+        RefreshIndex();
+    }
+
+    public void RecordWeeklyReviewCompleted(string notes)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        WithSuppressedWatcher(() =>
+        {
+            var cfg = LoadVaultConfig(ActiveVault.RootPath);
+            cfg.LastWeeklyReview = today;
+            File.WriteAllText(Path.Combine(ActiveVault.RootPath, ".lighthouse", "vault.json"), JsonSerializer.Serialize(cfg, JsonOptions));
+
+            var logPath = Path.Combine(ActiveVault.RootPath, "30_Resources", "weekly-review-log.md");
+            if (!File.Exists(logPath))
+            {
+                File.WriteAllText(logPath,
+                    "---\ntitle: Weekly Review Log\ntype: resource\ntags: [gtd, review]\n---\n\n# Weekly Review Log\n\n");
+            }
+            var completedThisWeek = CurrentSnapshot.AllTasks
+                .Count(t => t.IsCompleted && t.DoneDate.HasValue && t.DoneDate.Value >= today.AddDays(-7));
+            var entry =
+                $"## {today:yyyy-MM-dd}\n" +
+                $"- Active Projects: {CurrentSnapshot.Projects.Count(p => p.Status == "active")}\n" +
+                $"- Tasks Completed (last 7 days): {completedThisWeek}\n" +
+                (string.IsNullOrWhiteSpace(notes) ? "" : $"- Reflection: {notes.Trim()}\n") + "\n";
+            File.AppendAllText(logPath, entry);
+        });
+        RefreshIndex();
+        _eventBus.PublishToast("Weekly Review logged!");
+    }
+
+    public string GetInboxFilePath(string root) => Path.Combine(root, "00_Inbox", "inbox.md");
+
+    private ParaItem? ParseParaFolder(string dir, ParaCategory category, ParaCategory? archivedFrom)
+    {
+        var primaryFile = category == ParaCategory.Areas || archivedFrom == ParaCategory.Areas
+            ? Path.Combine(dir, "_area.md")
+            : Path.Combine(dir, "_project.md");
+
+        if (!File.Exists(primaryFile))
+        {
+            primaryFile = Directory.GetFiles(dir, "*.md").FirstOrDefault() ?? primaryFile;
+            if (!File.Exists(primaryFile)) return null;
+        }
+
+        var raw = File.ReadAllText(primaryFile);
+        var fmDoc = MarkdownParser.ParseFrontmatter(raw);
+        var slug = Path.GetFileName(dir);
+        var title = fmDoc.Frontmatter.TryGetValue("title", out var t) && !string.IsNullOrWhiteSpace(t)
+            ? t
+            : slug.Replace('-', ' ');
+
+        var item = new ParaItem
+        {
+            Slug = slug,
+            Title = title,
+            Category = category,
+            ArchivedFrom = archivedFrom,
+            Status = fmDoc.Frontmatter.TryGetValue("status", out var s) ? s : "active",
+            AreaSlug = fmDoc.Frontmatter.TryGetValue("area", out var a) ? a : null,
+            Tags = fmDoc.Tags,
+            Outcome = MarkdownParser.ExtractSectionText(fmDoc.Body, "Outcome Vision"),
+            FilePath = primaryFile,
+            FolderPath = dir,
+            LastModified = File.GetLastWriteTime(primaryFile)
+        };
+
+        if (string.IsNullOrWhiteSpace(item.Outcome))
+            item.Outcome = MarkdownParser.ExtractSectionText(fmDoc.Body, "Standards & Focus");
+
+        if (fmDoc.Frontmatter.TryGetValue("due", out var dueStr) &&
+            DateOnly.TryParseExact(dueStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var due))
+            item.DueDate = due;
+
+        if (fmDoc.Frontmatter.TryGetValue("created", out var crStr) &&
+            DateOnly.TryParseExact(crStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cr))
+            item.CreatedDate = cr;
+
+        var defaultKind = category == ParaCategory.Areas || archivedFrom == ParaCategory.Areas
+            ? GtdListKind.AreaRitual
+            : GtdListKind.ProjectTask;
+
+        foreach (var mdFile in Directory.GetFiles(dir, "*.md", SearchOption.TopDirectoryOnly))
+        {
+            var text = mdFile.Equals(primaryFile, StringComparison.OrdinalIgnoreCase) ? raw : File.ReadAllText(mdFile);
+            item.Tasks.AddRange(MarkdownParser.ParseTasks(
+                mdFile,
+                text,
+                defaultKind,
+                projectSlug: category == ParaCategory.Projects ? slug : null,
+                projectTitle: category == ParaCategory.Projects ? title : null,
+                areaSlug: category == ParaCategory.Areas ? slug : item.AreaSlug));
+        }
+
+        var attachDir = Path.Combine(dir, "_attachments");
+        if (Directory.Exists(attachDir))
+            item.AttachmentPaths = Directory.GetFiles(attachDir).OrderBy(f => f).ToList();
+
+        item.MindMapPaths = Directory.GetFiles(dir, "*.mmap", SearchOption.AllDirectories).OrderBy(f => f).ToList();
+        return item;
+    }
+
+    private static ParaItem ParseResourceFile(string filePath, ParaCategory category, ParaCategory? archivedFrom)
+    {
+        var raw = File.ReadAllText(filePath);
+        var fmDoc = MarkdownParser.ParseFrontmatter(raw);
+        var slug = Path.GetFileNameWithoutExtension(filePath);
+        var title = fmDoc.Frontmatter.TryGetValue("title", out var t) && !string.IsNullOrWhiteSpace(t)
+            ? t
+            : slug.Replace('-', ' ');
+
+        return new ParaItem
+        {
+            Slug = slug,
+            Title = title,
+            Category = category,
+            ArchivedFrom = archivedFrom,
+            Status = category == ParaCategory.Archives ? "archived" : "active",
+            Tags = fmDoc.Tags,
+            FilePath = filePath,
+            FolderPath = Path.GetDirectoryName(filePath) ?? string.Empty,
+            LastModified = File.GetLastWriteTime(filePath)
+        };
+    }
+
+    private static void ParseListFile(string filePath, GtdListKind kind, VaultSnapshot snap)
+    {
+        if (!File.Exists(filePath)) return;
+        snap.AllTasks.AddRange(MarkdownParser.ParseTasks(filePath, File.ReadAllText(filePath), kind));
+    }
+
+    private void LoadSettings()
+    {
+        if (!File.Exists(_settingsPath)) return;
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath), JsonOptions);
+            if (loaded != null) Settings = loaded;
+        }
+        catch { /* Fallback to defaults */ }
+    }
+
+    private void SaveSettings()
+    {
+        var dir = Path.GetDirectoryName(_settingsPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(Settings, JsonOptions));
+    }
+
+    private static VaultConfig LoadVaultConfig(string root)
+    {
+        var cfgPath = Path.Combine(root, ".lighthouse", "vault.json");
+        if (File.Exists(cfgPath))
+        {
+            try
+            {
+                var cfg = JsonSerializer.Deserialize<VaultConfig>(File.ReadAllText(cfgPath), JsonOptions);
+                if (cfg != null) return cfg;
+            }
+            catch { }
+        }
+        return new VaultConfig { Name = Path.GetFileName(root) };
+    }
+
+    private void StartWatcher(string rootPath)
+    {
+        _watcher?.Dispose();
+        _debounceTimer?.Dispose();
+        _watcher = new FileSystemWatcher(rootPath)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName,
+            EnableRaisingEvents = true
+        };
+        FileSystemEventHandler handler = (_, e) =>
+        {
+            if (_suppressWatcher) return;
+            if (e.FullPath.Contains("\\.git\\", StringComparison.OrdinalIgnoreCase)) return;
+            _debounceTimer?.Dispose();
+            _debounceTimer = new Timer(_ => RefreshIndex(), null, 350, Timeout.Infinite);
+        };
+        _watcher.Changed += handler;
+        _watcher.Created += handler;
+        _watcher.Deleted += handler;
+        _watcher.Renamed += (s, e) => handler(s, e);
+    }
+
+    private void WithSuppressedWatcher(Action action)
+    {
+        _suppressWatcher = true;
+        try { action(); }
+        finally { _suppressWatcher = false; }
+    }
+
+    private static void EnsureFile(string path, string defaultContent)
+    {
+        if (!File.Exists(path))
+            File.WriteAllText(path, defaultContent);
+    }
+
+    private static void ReplaceLineInFile(string filePath, int lineIndex, string newLine)
+    {
+        var lines = File.ReadAllLines(filePath).ToList();
+        if (lineIndex < 0 || lineIndex >= lines.Count) return;
+        lines[lineIndex] = newLine;
+        File.WriteAllLines(filePath, lines);
+    }
+
+    private static void InsertLineAfter(string filePath, int lineIndex, string newLine)
+    {
+        var lines = File.ReadAllLines(filePath).ToList();
+        var insertAt = Math.Clamp(lineIndex + 1, 0, lines.Count);
+        lines.Insert(insertAt, newLine);
+        File.WriteAllLines(filePath, lines);
+    }
+
+    private static void DeleteLineFromFile(string filePath, int lineIndex)
+    {
+        var lines = File.ReadAllLines(filePath).ToList();
+        if (lineIndex < 0 || lineIndex >= lines.Count) return;
+        lines.RemoveAt(lineIndex);
+        File.WriteAllLines(filePath, lines);
+    }
+
+    private static void AppendUnderHeading(string filePath, string headingTitle, string lineToInsert)
+    {
+        if (!File.Exists(filePath))
+        {
+            File.WriteAllText(filePath, $"# {headingTitle}\n\n## {headingTitle}\n{lineToInsert}\n");
+            return;
+        }
+
+        var lines = File.ReadAllLines(filePath).ToList();
+        var headingIdx = -1;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].StartsWith("## ", StringComparison.Ordinal) &&
+                string.Equals(lines[i][3..].Trim(), headingTitle, StringComparison.OrdinalIgnoreCase))
+            {
+                headingIdx = i;
+                break;
+            }
+        }
+
+        if (headingIdx < 0)
+        {
+            if (lines.Count > 0 && !string.IsNullOrWhiteSpace(lines[^1]))
+                lines.Add(string.Empty);
+            lines.Add($"## {headingTitle}");
+            lines.Add(lineToInsert);
+        }
+        else
+        {
+            var insertAt = headingIdx + 1;
+            while (insertAt < lines.Count && !lines[insertAt].StartsWith("## ", StringComparison.Ordinal))
+                insertAt++;
+            // Back up over trailing blank lines before the next heading
+            while (insertAt > headingIdx + 1 && string.IsNullOrWhiteSpace(lines[insertAt - 1]))
+                insertAt--;
+            lines.Insert(insertAt, lineToInsert);
+        }
+
+        File.WriteAllLines(filePath, lines);
+    }
+
+    private static void UpdateStatusInFrontmatter(string filePath, string newStatus)
+    {
+        if (!File.Exists(filePath)) return;
+        var doc = MarkdownParser.ParseFrontmatter(File.ReadAllText(filePath));
+        doc.Frontmatter["status"] = newStatus;
+        File.WriteAllText(filePath, MarkdownParser.WriteFrontmatter(doc.Frontmatter, doc.Tags, doc.Body));
+    }
+
+    private static string EnsureUniqueFolderSlug(string parent, string baseSlug)
+    {
+        var candidate = baseSlug;
+        var n = 2;
+        while (Directory.Exists(Path.Combine(parent, candidate)))
+            candidate = $"{baseSlug}-{n++}";
+        return candidate;
+    }
+
+    private static string EnsureUniqueFileSlug(string parent, string baseSlug, string ext)
+    {
+        var candidate = baseSlug;
+        var n = 2;
+        while (File.Exists(Path.Combine(parent, candidate + ext)))
+            candidate = $"{baseSlug}-{n++}";
+        return candidate;
+    }
+
+    private static DateOnly ComputeNextRecurrenceDate(DateOnly current, string recurrence) =>
+        recurrence.ToLowerInvariant() switch
+        {
+            "daily" or "day" => current.AddDays(1),
+            "weekly" or "week" => current.AddDays(7),
+            "biweekly" => current.AddDays(14),
+            "monthly" or "month" => current.AddMonths(1),
+            "quarterly" or "quarter" => current.AddMonths(3),
+            "yearly" or "year" => current.AddYears(1),
+            _ => current.AddDays(7)
+        };
+
+    public void Dispose()
+    {
+        _watcher?.Dispose();
+        _debounceTimer?.Dispose();
+    }
+}

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <Product>Lighthouse</Product>
+    <Description>Core Markdown Vault, GTD/PARA Engine, and Plugin Contracts for Lighthouse</Description>
+  </PropertyGroup>
+
+</Project>

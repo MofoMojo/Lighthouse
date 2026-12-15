@@ -1,0 +1,17 @@
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.Plugin.Themes.deps.json
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.Plugin.Themes.dll
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.Plugin.Themes.pdb
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.Core.dll
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.UI.dll
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.Core.pdb
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\bin\Debug\net8.0-windows\Lighthouse.UI.pdb
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.csproj.AssemblyReference.cache
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.GeneratedMSBuildEditorConfig.editorconfig
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.AssemblyInfoInputs.cache
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.AssemblyInfo.cs
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.csproj.CoreCompileInputs.cache
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthou.7CD0ADDE.Up2Date
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.dll
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\refint\Lighthouse.Plugin.Themes.dll
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\Lighthouse.Plugin.Themes.pdb
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Themes\obj\Debug\net8.0-windows\ref\Lighthouse.Plugin.Themes.dll

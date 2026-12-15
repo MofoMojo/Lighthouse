@@ -1,0 +1,251 @@
+{
+  "version": 3,
+  "targets": {
+    "net8.0-windows7.0": {
+      "Lighthouse.Core/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "compile": {
+          "bin/placeholder/Lighthouse.Core.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Lighthouse.Core.dll": {}
+        }
+      },
+      "Lighthouse.Plugin.Bookmarks/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0",
+          "Lighthouse.UI": "0.1.0"
+        },
+        "compile": {
+          "bin/placeholder/Lighthouse.Plugin.Bookmarks.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Lighthouse.Plugin.Bookmarks.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WPF"
+        ]
+      },
+      "Lighthouse.Plugin.Gtd/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0",
+          "Lighthouse.UI": "0.1.0"
+        },
+        "compile": {
+          "bin/placeholder/Lighthouse.Plugin.Gtd.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Lighthouse.Plugin.Gtd.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WPF"
+        ]
+      },
+      "lighthouse.plugin.MindMapper/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0"
+        },
+        "compile": {
+          "bin/placeholder/lighthouse.plugin.MindMapper.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/lighthouse.plugin.MindMapper.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WPF"
+        ]
+      },
+      "Lighthouse.Plugin.Para/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0",
+          "Lighthouse.UI": "0.1.0"
+        },
+        "compile": {
+          "bin/placeholder/Lighthouse.Plugin.Para.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Lighthouse.Plugin.Para.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WPF"
+        ]
+      },
+      "Lighthouse.Plugin.Themes/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0",
+          "Lighthouse.UI": "0.1.0"
+        },
+        "compile": {
+          "bin/placeholder/Lighthouse.Plugin.Themes.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Lighthouse.Plugin.Themes.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WPF"
+        ]
+      },
+      "Lighthouse.UI/0.1.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0"
+        },
+        "compile": {
+          "bin/placeholder/Lighthouse.UI.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Lighthouse.UI.dll": {}
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WPF"
+        ]
+      }
+    }
+  },
+  "libraries": {
+    "Lighthouse.Core/0.1.0": {
+      "type": "project",
+      "path": "../Lighthouse.Core/Lighthouse.Core.csproj",
+      "msbuildProject": "../Lighthouse.Core/Lighthouse.Core.csproj"
+    },
+    "Lighthouse.Plugin.Bookmarks/0.1.0": {
+      "type": "project",
+      "path": "../Plugins/Lighthouse.Plugin.Bookmarks/Lighthouse.Plugin.Bookmarks.csproj",
+      "msbuildProject": "../Plugins/Lighthouse.Plugin.Bookmarks/Lighthouse.Plugin.Bookmarks.csproj"
+    },
+    "Lighthouse.Plugin.Gtd/0.1.0": {
+      "type": "project",
+      "path": "../Plugins/Lighthouse.Plugin.Gtd/Lighthouse.Plugin.Gtd.csproj",
+      "msbuildProject": "../Plugins/Lighthouse.Plugin.Gtd/Lighthouse.Plugin.Gtd.csproj"
+    },
+    "lighthouse.plugin.MindMapper/0.1.0": {
+      "type": "project",
+      "path": "../Plugins/lighthouse.plugin.MindMapper/lighthouse.plugin.MindMapper.csproj",
+      "msbuildProject": "../Plugins/lighthouse.plugin.MindMapper/lighthouse.plugin.MindMapper.csproj"
+    },
+    "Lighthouse.Plugin.Para/0.1.0": {
+      "type": "project",
+      "path": "../Plugins/Lighthouse.Plugin.Para/Lighthouse.Plugin.Para.csproj",
+      "msbuildProject": "../Plugins/Lighthouse.Plugin.Para/Lighthouse.Plugin.Para.csproj"
+    },
+    "Lighthouse.Plugin.Themes/0.1.0": {
+      "type": "project",
+      "path": "../Plugins/Lighthouse.Plugin.Themes/Lighthouse.Plugin.Themes.csproj",
+      "msbuildProject": "../Plugins/Lighthouse.Plugin.Themes/Lighthouse.Plugin.Themes.csproj"
+    },
+    "Lighthouse.UI/0.1.0": {
+      "type": "project",
+      "path": "../Lighthouse.UI/Lighthouse.UI.csproj",
+      "msbuildProject": "../Lighthouse.UI/Lighthouse.UI.csproj"
+    }
+  },
+  "projectFileDependencyGroups": {
+    "net8.0-windows7.0": [
+      "Lighthouse.Core >= 0.1.0",
+      "Lighthouse.Plugin.Bookmarks >= 0.1.0",
+      "Lighthouse.Plugin.Gtd >= 0.1.0",
+      "Lighthouse.Plugin.Para >= 0.1.0",
+      "Lighthouse.Plugin.Themes >= 0.1.0",
+      "Lighthouse.UI >= 0.1.0",
+      "lighthouse.plugin.MindMapper >= 0.1.0"
+    ]
+  },
+  "packageFolders": {
+    "C:\\Users\\stuar\\.nuget\\packages\\": {}
+  },
+  "project": {
+    "version": "0.1.0",
+    "restore": {
+      "projectUniqueName": "I:\\Repos\\OTB\\src\\Lighthouse.App\\Lighthouse.App.csproj",
+      "projectName": "Lighthouse.App",
+      "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.App\\Lighthouse.App.csproj",
+      "packagesPath": "C:\\Users\\stuar\\.nuget\\packages\\",
+      "outputPath": "I:\\Repos\\OTB\\src\\Lighthouse.App\\obj\\",
+      "projectStyle": "PackageReference",
+      "configFilePaths": [
+        "C:\\Users\\stuar\\AppData\\Roaming\\NuGet\\NuGet.Config"
+      ],
+      "originalTargetFrameworks": [
+        "net8.0-windows"
+      ],
+      "sources": {
+        "https://api.nuget.org/v3/index.json": {}
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "projectReferences": {
+            "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.Core\\Lighthouse.Core.csproj"
+            },
+            "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Lighthouse.UI\\Lighthouse.UI.csproj"
+            },
+            "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\Lighthouse.Plugin.Bookmarks.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Bookmarks\\Lighthouse.Plugin.Bookmarks.csproj"
+            },
+            "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Gtd\\Lighthouse.Plugin.Gtd.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Gtd\\Lighthouse.Plugin.Gtd.csproj"
+            },
+            "I:\\Repos\\OTB\\src\\Plugins\\lighthouse.plugin.MindMapper\\lighthouse.plugin.MindMapper.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Plugins\\lighthouse.plugin.MindMapper\\lighthouse.plugin.MindMapper.csproj"
+            },
+            "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Para\\Lighthouse.Plugin.Para.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Para\\Lighthouse.Plugin.Para.csproj"
+            },
+            "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Themes\\Lighthouse.Plugin.Themes.csproj": {
+              "projectPath": "I:\\Repos\\OTB\\src\\Plugins\\Lighthouse.Plugin.Themes\\Lighthouse.Plugin.Themes.csproj"
+            }
+          }
+        }
+      },
+      "warningProperties": {
+        "warnAsError": [
+          "NU1605"
+        ]
+      },
+      "restoreAuditProperties": {
+        "enableAudit": "true",
+        "auditLevel": "low",
+        "auditMode": "direct"
+      }
+    },
+    "frameworks": {
+      "net8.0-windows7.0": {
+        "targetAlias": "net8.0-windows",
+        "imports": [
+          "net461",
+          "net462",
+          "net47",
+          "net471",
+          "net472",
+          "net48",
+          "net481"
+        ],
+        "assetTargetFallback": true,
+        "warn": true,
+        "frameworkReferences": {
+          "Microsoft.NETCore.App": {
+            "privateAssets": "all"
+          },
+          "Microsoft.WindowsDesktop.App.WPF": {
+            "privateAssets": "none"
+          }
+        },
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.428/PortableRuntimeIdentifierGraph.json"
+      }
+    }
+  }
+}

@@ -1,0 +1,449 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Lighthouse.Core.Markdown;
+using Lighthouse.Core.Models;
+using Lighthouse.Core.Plugins;
+using Lighthouse.UI;
+
+namespace Lighthouse.Plugin.Para.Views;
+
+public sealed class ParaExplorerView : UserControl
+{
+    private readonly IPluginHost _host;
+    private ParaCategory _activeCategory;
+    private ParaItem? _selected;
+    private bool _editRawMarkdown;
+
+    private readonly StackPanel _tabsPanel;
+    private readonly TextBox _newTitleBox;
+    private readonly TextBox _newDueBox;
+    private readonly StackPanel _cardsPanel;
+    private readonly Border _detailHost;
+
+    public ParaExplorerView(IPluginHost host, ParaCategory initialCategory = ParaCategory.Projects)
+    {
+        _host = host;
+        _activeCategory = initialCategory;
+
+        var root = new Grid { Margin = new Thickness(24, 20, 24, 20) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var openVaultBtn = UiKit.SecondaryButton("Open Vault in VS Code", (_, _) =>
+            _host.OpenInVsCode(_host.Vault.ActiveVault.RootPath));
+        var header = UiKit.PageHeader(
+            "PARA Explorer",
+            "Organize by actionability: Projects (finish line) · Areas (ongoing) · Resources (reference) · Archives (inactive).",
+            openVaultBtn);
+        Grid.SetRow(header, 0);
+        root.Children.Add(header);
+
+        _tabsPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        Grid.SetRow(_tabsPanel, 1);
+        root.Children.Add(_tabsPanel);
+
+        // Quick-create bar
+        var createGrid = new Grid();
+        createGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+        createGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        createGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _newTitleBox = UiKit.StyledTextBox("New Project / Area / Resource title...", 200);
+        _newTitleBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) CreateNewItem(); };
+        Grid.SetColumn(_newTitleBox, 0);
+        createGrid.Children.Add(_newTitleBox);
+
+        _newDueBox = UiKit.StyledTextBox("Optional due date (YYYY-MM-DD)...", 140);
+        _newDueBox.Margin = new Thickness(8, 0, 8, 0);
+        Grid.SetColumn(_newDueBox, 1);
+        createGrid.Children.Add(_newDueBox);
+
+        var createBtn = UiKit.PrimaryButton("＋ Create", (_, _) => CreateNewItem());
+        Grid.SetColumn(createBtn, 2);
+        createGrid.Children.Add(createBtn);
+
+        var createCard = UiKit.Card(createGrid, new Thickness(12), new Thickness(0, 0, 0, 14));
+        Grid.SetRow(createCard, 2);
+        root.Children.Add(createCard);
+
+        // Split view: left list of PARA items, right detail/editor
+        var split = new Grid();
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.35, GridUnitType.Star) });
+
+        _cardsPanel = new StackPanel();
+        var leftScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _cardsPanel };
+        Grid.SetColumn(leftScroll, 0);
+        split.Children.Add(leftScroll);
+
+        _detailHost = UiKit.Card(new TextBlock { Text = "Select an item to inspect or edit." }, new Thickness(16), new Thickness(0));
+        _detailHost.AllowDrop = true;
+        _detailHost.Drop += OnDetailFileDrop;
+        var rightScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _detailHost };
+        Grid.SetColumn(rightScroll, 2);
+        split.Children.Add(rightScroll);
+
+        Grid.SetRow(split, 3);
+        root.Children.Add(split);
+
+        Content = root;
+
+        _host.Events.VaultChanged += OnVaultChanged;
+        Unloaded += (_, _) => _host.Events.VaultChanged -= OnVaultChanged;
+        Render(_host.Vault.CurrentSnapshot);
+    }
+
+    public void SelectFile(string filePath)
+    {
+        var snap = _host.Vault.CurrentSnapshot;
+        var all = snap.Projects.Concat(snap.Areas).Concat(snap.Resources).Concat(snap.Archives);
+        var match = all.FirstOrDefault(i => i.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+        {
+            _activeCategory = match.Category;
+            _selected = match;
+            Render(snap);
+        }
+    }
+
+    private void OnVaultChanged(VaultSnapshot snap) => Dispatcher.Invoke(() => Render(snap));
+
+    private void CreateNewItem()
+    {
+        var title = _newTitleBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(title)) return;
+
+        DateOnly? due = DateOnly.TryParseExact(_newDueBox.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? d
+            : null;
+
+        ParaItem created = _activeCategory switch
+        {
+            ParaCategory.Areas => _host.Vault.CreateArea(title),
+            ParaCategory.Resources => _host.Vault.CreateResource(title),
+            _ => _host.Vault.CreateProject(title, dueDate: due)
+        };
+
+        _selected = created;
+        _newTitleBox.Clear();
+        _newDueBox.Clear();
+        Render(_host.Vault.CurrentSnapshot);
+    }
+
+    private void OnDetailFileDrop(object sender, DragEventArgs e)
+    {
+        if (_selected == null) return;
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var f in files)
+            {
+                if (!File.Exists(f)) continue;
+                var link = _host.Vault.AttachFileToFolder(_selected.FolderPath, f);
+                _host.Vault.AppendNoteLink(_selected.FilePath, link);
+            }
+            _host.ShowToast($"Attached {files.Length} file(s) to {_selected.Title}");
+        }
+    }
+
+    private void Render(VaultSnapshot snap)
+    {
+        _tabsPanel.Children.Clear();
+        var tabs = new (ParaCategory Cat, string Label, int Count)[]
+        {
+            (ParaCategory.Projects, "📁 Projects", snap.Projects.Count),
+            (ParaCategory.Areas, "🧭 Areas", snap.Areas.Count),
+            (ParaCategory.Resources, "📚 Resources", snap.Resources.Count),
+            (ParaCategory.Archives, "🗄 Archives", snap.Archives.Count)
+        };
+
+        foreach (var (cat, label, count) in tabs)
+        {
+            var text = $"{label} ({count})";
+            var btn = cat == _activeCategory
+                ? UiKit.PrimaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; Render(snap); }, new Thickness(0, 0, 8, 0))
+                : UiKit.SecondaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; Render(snap); }, new Thickness(0, 0, 8, 0));
+            _tabsPanel.Children.Add(btn);
+        }
+
+        if (_activeCategory == ParaCategory.Projects)
+        {
+            var activeCount = snap.Projects.Count(p => p.Status == "active");
+            var (bg, fg, msg) = activeCount > 15
+                ? ("#FEF3C7", "#92400E", $"⚠ {activeCount} active (PARA recommends 10–15)")
+                : ("#DCFCE7", "#166534", $"✓ {activeCount} active (PARA target: 10–15)");
+            _tabsPanel.Children.Add(UiKit.Pill(msg, bg, fg, new Thickness(8, 0, 0, 0)));
+        }
+
+        var items = _activeCategory switch
+        {
+            ParaCategory.Areas => snap.Areas,
+            ParaCategory.Resources => snap.Resources,
+            ParaCategory.Archives => snap.Archives,
+            _ => snap.Projects
+        };
+
+        if (_selected != null)
+            _selected = items.FirstOrDefault(i => i.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase));
+        _selected ??= items.FirstOrDefault();
+
+        _cardsPanel.Children.Clear();
+        if (items.Count == 0)
+        {
+            var empty = new TextBlock { Text = $"No items in {_activeCategory} yet. Create one above!" };
+            empty.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            _cardsPanel.Children.Add(UiKit.Card(empty));
+        }
+        else
+        {
+            foreach (var item in items)
+            {
+                var isSelected = _selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase);
+                var sp = new StackPanel { Cursor = System.Windows.Input.Cursors.Hand };
+                var titleTb = new TextBlock { Text = item.Title, FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+                titleTb.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+                sp.Children.Add(titleTb);
+
+                var pills = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+                if (item.NeedsNextAction)
+                    pills.Children.Add(UiKit.Pill("⚠ Needs Next Action", "#FEE2E2", "#991B1B"));
+                if (item.DueDate.HasValue)
+                    pills.Children.Add(UiKit.Pill("📅 " + item.DueDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#334155"));
+                if (!string.IsNullOrWhiteSpace(item.AreaSlug))
+                    pills.Children.Add(UiKit.Pill("🧭 " + item.AreaSlug, "#E0E7FF", "#3730A3"));
+                if (item.Category is ParaCategory.Projects or ParaCategory.Areas)
+                    pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
+                if (item.MindMapPaths.Count > 0)
+                    pills.Children.Add(UiKit.Pill($"🧠 {item.MindMapPaths.Count} map(s)", "#EDE9FE", "#5B21B6"));
+                if (item.AttachmentPaths.Count > 0)
+                    pills.Children.Add(UiKit.Pill($"📎 {item.AttachmentPaths.Count}", "#DBEAFE", "#1D4ED8"));
+                if (item.ArchivedFrom.HasValue)
+                    pills.Children.Add(UiKit.Pill("From " + item.ArchivedFrom.Value, "#F1F5F9", "#475569"));
+                sp.Children.Add(pills);
+
+                var card = UiKit.Card(sp, new Thickness(12), new Thickness(0, 0, 0, 8));
+                if (isSelected)
+                    card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                card.MouseLeftButtonUp += (_, _) =>
+                {
+                    _selected = item;
+                    _editRawMarkdown = false;
+                    Render(snap);
+                };
+                _cardsPanel.Children.Add(card);
+            }
+        }
+
+        RenderDetail();
+    }
+
+    private void RenderDetail()
+    {
+        if (_selected == null)
+        {
+            var hint = new TextBlock { Text = "Select a PARA item on the left to view tasks, links, mind maps, or edit its Markdown." };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            _detailHost.Child = hint;
+            return;
+        }
+
+        var item = _selected;
+        var sp = new StackPanel();
+
+        // Top action bar
+        var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var btns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(btns, Dock.Right);
+
+        // Cross-plugin actions contributed by other plugins (e.g. MindMapper's "New Mind Map")
+        var targetKind = item.Category switch
+        {
+            ParaCategory.Projects => "project",
+            ParaCategory.Areas => "area",
+            ParaCategory.Resources => "resource",
+            _ => "archive"
+        };
+        foreach (var act in _host.GetItemActions(targetKind))
+        {
+            if (act.CanExecute != null && !act.CanExecute(item)) continue;
+            btns.Children.Add(UiKit.SecondaryButton($"{act.Icon} {act.Label}", (_, _) => act.Execute(item), new Thickness(0, 0, 6, 4)));
+        }
+
+        btns.Children.Add(UiKit.SecondaryButton(_editRawMarkdown ? "Visual View" : "Edit Markdown", (_, _) =>
+        {
+            _editRawMarkdown = !_editRawMarkdown;
+            RenderDetail();
+        }, new Thickness(0, 0, 6, 4)));
+
+        btns.Children.Add(UiKit.SecondaryButton("VS Code", (_, _) => _host.OpenInVsCode(item.FilePath), new Thickness(0, 0, 6, 4)));
+
+        if (item.Category == ParaCategory.Archives)
+            btns.Children.Add(UiKit.PrimaryButton("♻ Restore", (_, _) => _host.Vault.RestoreItem(item), new Thickness(0, 0, 6, 4)));
+        else
+            btns.Children.Add(UiKit.SecondaryButton("🗄 Archive", (_, _) => _host.Vault.ArchiveItem(item), new Thickness(0, 0, 6, 4)));
+
+        var delBtn = UiKit.SecondaryButton("🗑 Delete", (_, _) =>
+        {
+            if (ThemedDialog.Confirm(
+                Window.GetWindow(this),
+                "Delete PARA Item",
+                $"Permanently delete \"{item.Title}\" and its local files from this vault?",
+                confirmLabel: "Delete",
+                isDanger: true))
+            {
+                _selected = null;
+                _host.Vault.DeleteItem(item);
+            }
+        }, new Thickness(0, 0, 0, 4));
+        delBtn.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#DC2626"));
+        btns.Children.Add(delBtn);
+
+        topRow.Children.Add(btns);
+
+        var heading = new TextBlock { Text = item.Title, FontSize = 18, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        topRow.Children.Add(heading);
+        sp.Children.Add(topRow);
+
+        var pathTb = new TextBlock { Text = item.FilePath, FontSize = 11, Margin = new Thickness(0, 0, 0, 12) };
+        pathTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(pathTb);
+
+        if (_editRawMarkdown)
+        {
+            var editor = new TextBox
+            {
+                Text = File.Exists(item.FilePath) ? File.ReadAllText(item.FilePath) : string.Empty,
+                AcceptsReturn = true,
+                AcceptsTab = true,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                FontSize = 12.5,
+                MinHeight = 360,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Padding = new Thickness(10)
+            };
+            editor.SetResourceReference(Control.BackgroundProperty, "InputBrush");
+            editor.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+            editor.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+            sp.Children.Add(editor);
+
+            sp.Children.Add(UiKit.PrimaryButton("💾 Save Markdown", (_, _) =>
+            {
+                _host.Vault.SaveMarkdownFile(item.FilePath, editor.Text);
+                _host.ShowToast("Saved " + Path.GetFileName(item.FilePath));
+            }, new Thickness(0, 10, 0, 0)));
+
+            _detailHost.Child = sp;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.Outcome))
+        {
+            var outTitle = new TextBlock { Text = "OUTCOME / FOCUS", FontSize = 11, FontWeight = FontWeights.Bold };
+            outTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp.Children.Add(outTitle);
+            var outBody = new TextBlock { Text = item.Outcome, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 12) };
+            outBody.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            sp.Children.Add(outBody);
+        }
+
+        // Inline Add Next Action for Projects/Areas
+        if (item.Category is ParaCategory.Projects or ParaCategory.Areas)
+        {
+            var addRow = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var newTaskBox = UiKit.StyledTextBox("Add next action (e.g. Email Alex @computer due:2026-12-20)...", 180);
+            var addTaskBtn = UiKit.PrimaryButton("＋ Task", (_, _) =>
+            {
+                var txt = newTaskBox.Text.Trim();
+                if (string.IsNullOrWhiteSpace(txt)) return;
+                var parsed = MarkdownParser.ParseTasks(item.FilePath, $"- [ ] {txt}", GtdListKind.ProjectTask).FirstOrDefault()
+                    ?? new GtdTask { Title = txt };
+                var section = item.Category == ParaCategory.Areas ? "Recurring Rituals" : "Next Actions";
+                _host.Vault.AddTaskToFile(item.FilePath, section, parsed);
+                newTaskBox.Clear();
+            }, new Thickness(8, 0, 0, 0));
+            newTaskBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) addTaskBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); };
+            DockPanel.SetDock(addTaskBtn, Dock.Right);
+            addRow.Children.Add(addTaskBtn);
+            addRow.Children.Add(newTaskBox);
+            sp.Children.Add(addRow);
+
+            var tasksTitle = new TextBlock { Text = $"TASKS ({item.OpenTaskCount} open · {item.CompletedTaskCount} done)", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 6) };
+            tasksTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp.Children.Add(tasksTitle);
+
+            foreach (var t in item.Tasks.OrderBy(t => t.IsCompleted).ThenBy(t => t.DueDate ?? DateOnly.MaxValue))
+                sp.Children.Add(UiKit.TaskRow(t, _host, showProjectBadge: false));
+        }
+
+        // Linked Mind Maps (opened via plugin FileHandler!)
+        if (item.MindMapPaths.Count > 0)
+        {
+            var mmTitle = new TextBlock { Text = "MIND MAPS", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 10, 0, 6) };
+            mmTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp.Children.Add(mmTitle);
+
+            var mmWrap = new WrapPanel();
+            foreach (var mm in item.MindMapPaths)
+            {
+                mmWrap.Children.Add(UiKit.SecondaryButton("🧠 " + Path.GetFileName(mm), (_, _) => _host.OpenFile(mm), new Thickness(0, 0, 6, 6)));
+            }
+            sp.Children.Add(mmWrap);
+        }
+
+        // Email / Link / File Attachments
+        var linkTitle = new TextBlock { Text = "EMAILS, LINKS & ATTACHMENTS (drag & drop .msg / .eml / files here)", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 12, 0, 6) };
+        linkTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(linkTitle);
+
+        var linkRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
+        linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var lblBox = UiKit.StyledTextBox("Label (e.g. Budget Email)", 100);
+        Grid.SetColumn(lblBox, 0);
+        linkRow.Children.Add(lblBox);
+
+        var urlBox = UiKit.StyledTextBox("outlook:// or https://...", 140);
+        urlBox.Margin = new Thickness(6, 0, 6, 0);
+        Grid.SetColumn(urlBox, 1);
+        linkRow.Children.Add(urlBox);
+
+        var addLinkBtn = UiKit.SecondaryButton("＋ Link", (_, _) =>
+        {
+            var target = urlBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(target)) return;
+            var label = string.IsNullOrWhiteSpace(lblBox.Text) ? target : lblBox.Text.Trim();
+            _host.Vault.AppendNoteLink(item.FilePath, new LinkRef { Label = label, Target = target, Kind = MarkdownParser.ClassifyLink(target) });
+            lblBox.Clear();
+            urlBox.Clear();
+            _host.ShowToast("Added link to note");
+        });
+        Grid.SetColumn(addLinkBtn, 2);
+        linkRow.Children.Add(addLinkBtn);
+        sp.Children.Add(linkRow);
+
+        var attachWrap = new WrapPanel();
+        foreach (var att in item.AttachmentPaths)
+            attachWrap.Children.Add(UiKit.SecondaryButton("📎 " + Path.GetFileName(att), (_, _) => _host.OpenLink(att), new Thickness(0, 0, 6, 6)));
+
+        if (File.Exists(item.FilePath))
+        {
+            var noteLinks = MarkdownParser.ExtractLinks(MarkdownParser.ExtractSectionText(File.ReadAllText(item.FilePath), "Notes & Links"));
+            foreach (var nl in noteLinks)
+            {
+                var icon = nl.Kind == LinkKind.Email ? "📧 " : nl.Kind == LinkKind.Note ? "📝 " : "🔗 ";
+                attachWrap.Children.Add(UiKit.SecondaryButton(icon + nl.Label, (_, _) => _host.OpenLink(nl.Target, item.FolderPath), new Thickness(0, 0, 6, 6)));
+            }
+        }
+        sp.Children.Add(attachWrap);
+
+        _detailHost.Child = sp;
+    }
+}

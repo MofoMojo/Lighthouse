@@ -1,0 +1,56 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "Lighthouse.Plugin.Themes/0.1.0": {
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0",
+          "Lighthouse.UI": "0.1.0"
+        },
+        "runtime": {
+          "Lighthouse.Plugin.Themes.dll": {}
+        }
+      },
+      "Lighthouse.Core/0.1.0": {
+        "runtime": {
+          "Lighthouse.Core.dll": {
+            "assemblyVersion": "0.1.0",
+            "fileVersion": "0.1.0.0"
+          }
+        }
+      },
+      "Lighthouse.UI/0.1.0": {
+        "dependencies": {
+          "Lighthouse.Core": "0.1.0"
+        },
+        "runtime": {
+          "Lighthouse.UI.dll": {
+            "assemblyVersion": "0.1.0",
+            "fileVersion": "0.1.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Lighthouse.Plugin.Themes/0.1.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Lighthouse.Core/0.1.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Lighthouse.UI/0.1.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

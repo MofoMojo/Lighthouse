@@ -1,0 +1,260 @@
+using System.IO;
+using Lighthouse.Core.Markdown;
+using Lighthouse.Core.Models;
+using Lighthouse.Core.Plugins;
+using Lighthouse.Core.Themes;
+using Lighthouse.Core.Vault;
+using Lighthouse.Plugin.Bookmarks;
+
+namespace Lighthouse.Tests;
+
+public sealed class CoreTests : IDisposable
+{
+    private readonly string _tempRoot;
+
+    public CoreTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "lighthouse-tests-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(_tempRoot);
+    }
+
+    [Fact]
+    public void ParseAndFormatTask_PreservesGtdMetadataAndEmailLinks()
+    {
+        var md = "## Next Actions\n" +
+                 "- [ ] Send Q3 deck to Sarah @computer time:15m energy:low due:2026-12-20 #finance [Q3 Thread](outlook://msg-123)\n";
+
+        var tasks = MarkdownParser.ParseTasks("test.md", md, GtdListKind.NextAction);
+        Assert.Single(tasks);
+
+        var t = tasks[0];
+        Assert.Equal("Send Q3 deck to Sarah", t.Title);
+        Assert.Equal("@computer", t.Context);
+        Assert.Equal("15m", t.TimeEstimate);
+        Assert.Equal("low", t.Energy);
+        Assert.Equal(new DateOnly(2026, 12, 20), t.DueDate);
+        Assert.Contains("finance", t.Tags);
+        Assert.Single(t.Links);
+        Assert.Equal(LinkKind.Email, t.Links[0].Kind);
+        Assert.Equal("outlook://msg-123", t.Links[0].Target);
+
+        t.IsCompleted = true;
+        t.DoneDate = new DateOnly(2026, 12, 14);
+        var formatted = MarkdownParser.FormatTaskLine(t);
+        Assert.StartsWith("- [x] Send Q3 deck to Sarah", formatted);
+        Assert.Contains("done:2026-12-14", formatted);
+        Assert.Contains("[Q3 Thread](outlook://msg-123)", formatted);
+    }
+
+    [Fact]
+    public void Frontmatter_RoundTrip_PreservesFieldsAndTags()
+    {
+        var fields = new Dictionary<string, string>
+        {
+            ["title"] = "Launch Lighthouse",
+            ["type"] = "project",
+            ["status"] = "active"
+        };
+        var md = MarkdownParser.WriteFrontmatter(fields, new[] { "gtd", "para" }, "## Outcome Vision\nShip v1.\n");
+        var parsed = MarkdownParser.ParseFrontmatter(md);
+
+        Assert.Equal("Launch Lighthouse", parsed.Frontmatter["title"]);
+        Assert.Equal("active", parsed.Frontmatter["status"]);
+        Assert.Equal(new[] { "gtd", "para" }, parsed.Tags);
+        Assert.Contains("Ship v1.", parsed.Body);
+    }
+
+    [Fact]
+    public void VaultService_QuickCapture_Project_Toggle_Archive_Restore()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings.json");
+        var vaultPath = Path.Combine(_tempRoot, "WorkVault");
+        var bus = new VaultEventBus();
+        using var vault = new VaultService(bus, settingsPath);
+
+        vault.AddVault("Work", vaultPath);
+        vault.QuickCapture("Review architecture doc");
+        Assert.Single(vault.CurrentSnapshot.InboxItems);
+
+        var proj = vault.CreateProject("Platform Migration", outcome: "Zero downtime", firstNextAction: "Audit cluster @computer");
+        Assert.Single(vault.CurrentSnapshot.Projects);
+        Assert.Single(proj.Tasks);
+        Assert.False(proj.NeedsNextAction);
+
+        // Toggle task -> stamps done:YYYY-MM-DD
+        vault.ToggleTask(proj.Tasks[0]);
+        var updatedProj = vault.CurrentSnapshot.Projects.Single();
+        Assert.Equal(1, updatedProj.CompletedTaskCount);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.Today), updatedProj.Tasks[0].DoneDate);
+        Assert.True(updatedProj.NeedsNextAction);
+
+        // Archive and restore
+        vault.ArchiveItem(updatedProj);
+        Assert.Empty(vault.CurrentSnapshot.Projects);
+        Assert.Single(vault.CurrentSnapshot.Archives);
+
+        vault.RestoreItem(vault.CurrentSnapshot.Archives.Single());
+        Assert.Single(vault.CurrentSnapshot.Projects);
+        Assert.Empty(vault.CurrentSnapshot.Archives);
+
+        // Delete permanently
+        vault.DeleteItem(vault.CurrentSnapshot.Projects.Single());
+        Assert.Empty(vault.CurrentSnapshot.Projects);
+    }
+
+    [Fact]
+    public void ToggleRecurringTask_SpawnsNextOccurrence()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-rec.json");
+        var vaultPath = Path.Combine(_tempRoot, "RecVault");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        vault.AddVault("Personal", vaultPath);
+
+        var area = vault.CreateArea("Health");
+        vault.AddTaskToFile(area.FilePath, "Recurring Rituals", new GtdTask
+        {
+            Title = "Weekly meal prep",
+            DueDate = new DateOnly(2026, 12, 14),
+            Recurrence = "weekly"
+        });
+
+        var task = vault.CurrentSnapshot.Areas.Single().Tasks.Single();
+        vault.ToggleTask(task);
+
+        var tasks = vault.CurrentSnapshot.Areas.Single().Tasks;
+        Assert.Equal(2, tasks.Count);
+        Assert.Single(tasks, t => t.IsCompleted && t.DoneDate.HasValue);
+        Assert.Single(tasks, t => !t.IsCompleted && t.DueDate == new DateOnly(2026, 12, 21));
+    }
+
+    [Fact]
+    public void VaultService_DefaultSingleVault_Rename_And_PluginToggle()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-default.json");
+        var vaultPath = Path.Combine(_tempRoot, "MyWork");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        var entry = vault.AddVault("Work", vaultPath);
+
+        vault.RenameVault(entry.Id, "Day Job");
+        Assert.Equal("Day Job", vault.ActiveVault.Name);
+        Assert.Equal("Day Job", vault.CurrentSnapshot.Config.Name);
+
+        Assert.True(vault.IsPluginEnabled("lighthouse.plugin.mindmapper"));
+        vault.SetPluginEnabled("lighthouse.plugin.mindmapper", false);
+        Assert.False(vault.IsPluginEnabled("lighthouse.plugin.mindmapper"));
+        vault.SetPluginEnabled("lighthouse.plugin.mindmapper", true);
+        Assert.True(vault.IsPluginEnabled("lighthouse.plugin.mindmapper"));
+    }
+
+    [Fact]
+    public void ColorTheoryEngine_And_ThemeStore_GenerateSaveAndDelete()
+    {
+        var generated = ColorTheoryEngine.Generate(ColorHarmony.Triadic, darkMode: true, baseHueOverride: 210);
+        Assert.True(generated.IsDark);
+        Assert.StartsWith("#", generated.SurfaceHex);
+        Assert.StartsWith("#", generated.AccentHex);
+        Assert.Equal(ColorHarmony.Triadic, generated.Harmony);
+
+        var store = new ThemeStore(Path.Combine(_tempRoot, "themes.json"));
+        var saved = store.SaveCustomTheme(generated);
+        Assert.Contains(store.GetCustomThemes(), t => t.Name == saved.Name);
+        Assert.Equal(saved.AccentHex, store.Resolve(saved.Name).AccentHex);
+
+        Assert.True(store.DeleteCustomTheme(saved.Name));
+        Assert.Empty(store.GetCustomThemes());
+    }
+
+    [Fact]
+    public void BookmarkStore_NestedFolders_AddUpdateMoveDelete()
+    {
+        var vaultRoot = Path.Combine(_tempRoot, "BmVault");
+        Directory.CreateDirectory(vaultRoot);
+
+        var rootDir = BookmarkStore.GetBookmarksRoot(vaultRoot);
+        var devDir = BookmarkStore.CreateSubfolder(rootDir, "Dev");
+        var dotnetDir = BookmarkStore.CreateSubfolder(devDir, "DotNet");
+
+        BookmarkStore.AddBookmark(dotnetDir, "MS Docs", "learn.microsoft.com", "Official .NET docs");
+
+        BookmarkStore.SetFolderMetadata(dotnetDir, borderColorHex: "#3B82F6", viewMode: "list", isCollapsed: true, sortOrder: 2);
+        var tree = BookmarkStore.LoadTree(vaultRoot);
+        Assert.Equal(1, tree.TotalLinkCount);
+        var dev = Assert.Single(tree.Subfolders);
+        Assert.Equal("Dev", dev.Name);
+        var dotnet = Assert.Single(dev.Subfolders);
+        Assert.Equal("DotNet", dotnet.Name);
+        Assert.Equal("#3B82F6", dotnet.BorderColorHex);
+        Assert.Equal("list", dotnet.ViewMode);
+        Assert.True(dotnet.IsCollapsed);
+        Assert.Equal(2, dotnet.SortOrder);
+
+        var link = Assert.Single(dotnet.Links);
+        Assert.Equal("MS Docs", link.Name);
+        Assert.Equal("https://learn.microsoft.com", link.Url);
+        Assert.Equal("Official .NET docs", link.Description);
+
+        BookmarkStore.MoveBookmark(link, rootDir);
+        var afterMove = BookmarkStore.LoadTree(vaultRoot);
+        Assert.Single(afterMove.Links);
+        Assert.Empty(afterMove.Subfolders[0].Subfolders[0].Links);
+    }
+
+    [Fact]
+    public void BrowserBookmarkImporter_ParsesChromiumJsonAndHtml_AndDeduplicates()
+    {
+        var json = """
+        {
+          "roots": {
+            "bookmark_bar": {
+              "type": "folder",
+              "name": "Bookmarks bar",
+              "children": [
+                { "type": "url", "name": "GitHub", "url": "https://github.com" },
+                {
+                  "type": "folder",
+                  "name": "Docs",
+                  "children": [
+                    { "type": "url", "name": "DotNet", "url": "https://learn.microsoft.com" }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """;
+
+        var parsedJson = BrowserBookmarkImporter.ParseChromiumJson(json);
+        Assert.Equal(2, parsedJson.TotalLinks);
+        Assert.Equal(1, parsedJson.TotalFolders);
+
+        var vaultRoot = Path.Combine(_tempRoot, "ImpVault");
+        var rootDir = BookmarkStore.GetBookmarksRoot(vaultRoot);
+        var firstCount = BrowserBookmarkImporter.WriteIntoVault(parsedJson, rootDir);
+        Assert.Equal(2, firstCount);
+
+        // Re-importing same bookmarks should skip duplicates
+        var secondCount = BrowserBookmarkImporter.WriteIntoVault(parsedJson, rootDir);
+        Assert.Equal(0, secondCount);
+
+        var html = "<DL><DT><H3>Reading</H3><DL><DT><A HREF=\"https://news.ycombinator.com\">HN</A></DL></DL>";
+        var parsedHtml = BrowserBookmarkImporter.ParseNetscapeHtml(html);
+        Assert.Equal(1, parsedHtml.TotalLinks);
+        Assert.Equal("Reading", parsedHtml.Subfolders[0].Name);
+
+        // Round-trip export (both HTML and Chromium JSON)
+        var loadedTree = BookmarkStore.LoadTree(vaultRoot);
+        var exportedHtml = BrowserBookmarkImporter.ExportToNetscapeHtml(loadedTree);
+        var reparsedHtml = BrowserBookmarkImporter.ParseNetscapeHtml(exportedHtml);
+        Assert.Equal(2, reparsedHtml.TotalLinks);
+
+        var exportedJson = BrowserBookmarkImporter.ExportToChromiumJson(loadedTree);
+        var reparsedJson = BrowserBookmarkImporter.ParseChromiumJson(exportedJson);
+        Assert.Equal(2, reparsedJson.TotalLinks);
+        Assert.Equal(1, reparsedJson.TotalFolders);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_tempRoot, recursive: true); } catch { }
+    }
+}
