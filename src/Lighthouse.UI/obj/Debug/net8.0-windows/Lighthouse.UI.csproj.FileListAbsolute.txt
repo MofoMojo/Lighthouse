@@ -13,3 +13,4 @@ I:\Repos\OTB\src\Lighthouse.UI\obj\Debug\net8.0-windows\Lighthouse.UI.dll
 I:\Repos\OTB\src\Lighthouse.UI\obj\Debug\net8.0-windows\refint\Lighthouse.UI.dll
 I:\Repos\OTB\src\Lighthouse.UI\obj\Debug\net8.0-windows\Lighthouse.UI.pdb
 I:\Repos\OTB\src\Lighthouse.UI\obj\Debug\net8.0-windows\ref\Lighthouse.UI.dll
+I:\Repos\OTB\src\Lighthouse.UI\obj\Debug\net8.0-windows\Lighthouse.UI.sourcelink.json

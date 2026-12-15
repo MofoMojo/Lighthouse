@@ -9,3 +9,4 @@ I:\Repos\OTB\src\Lighthouse.Core\obj\Debug\net8.0\Lighthouse.Core.dll
 I:\Repos\OTB\src\Lighthouse.Core\obj\Debug\net8.0\refint\Lighthouse.Core.dll
 I:\Repos\OTB\src\Lighthouse.Core\obj\Debug\net8.0\Lighthouse.Core.pdb
 I:\Repos\OTB\src\Lighthouse.Core\obj\Debug\net8.0\ref\Lighthouse.Core.dll
+I:\Repos\OTB\src\Lighthouse.Core\obj\Debug\net8.0\Lighthouse.Core.sourcelink.json

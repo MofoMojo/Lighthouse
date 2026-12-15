@@ -15,3 +15,4 @@ I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Gtd\obj\Debug\net8.0-windows\Lighthou
 I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Gtd\obj\Debug\net8.0-windows\refint\Lighthouse.Plugin.Gtd.dll
 I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Gtd\obj\Debug\net8.0-windows\Lighthouse.Plugin.Gtd.pdb
 I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Gtd\obj\Debug\net8.0-windows\ref\Lighthouse.Plugin.Gtd.dll
+I:\Repos\OTB\src\Plugins\Lighthouse.Plugin.Gtd\obj\Debug\net8.0-windows\Lighthouse.Plugin.Gtd.sourcelink.json

@@ -35,3 +35,4 @@ I:\Repos\OTB\src\Lighthouse.App\obj\Debug\net8.0-windows\refint\Lighthouse.App.d
 I:\Repos\OTB\src\Lighthouse.App\obj\Debug\net8.0-windows\Lighthouse.App.pdb
 I:\Repos\OTB\src\Lighthouse.App\obj\Debug\net8.0-windows\Lighthouse.App.genruntimeconfig.cache
 I:\Repos\OTB\src\Lighthouse.App\obj\Debug\net8.0-windows\ref\Lighthouse.App.dll
+I:\Repos\OTB\src\Lighthouse.App\obj\Debug\net8.0-windows\Lighthouse.App.sourcelink.json

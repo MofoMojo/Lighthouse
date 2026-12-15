@@ -105,3 +105,4 @@ I:\Repos\OTB\tests\Lighthouse.Tests\obj\Debug\net8.0-windows\refint\Lighthouse.T
 I:\Repos\OTB\tests\Lighthouse.Tests\obj\Debug\net8.0-windows\Lighthouse.Tests.pdb
 I:\Repos\OTB\tests\Lighthouse.Tests\obj\Debug\net8.0-windows\Lighthouse.Tests.genruntimeconfig.cache
 I:\Repos\OTB\tests\Lighthouse.Tests\obj\Debug\net8.0-windows\ref\Lighthouse.Tests.dll
+I:\Repos\OTB\tests\Lighthouse.Tests\obj\Debug\net8.0-windows\Lighthouse.Tests.sourcelink.json

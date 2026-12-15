@@ -13,3 +13,4 @@ I:\Repos\OTB\src\Plugins\lighthouse.plugin.MindMapper\obj\Debug\net8.0-windows\l
 I:\Repos\OTB\src\Plugins\lighthouse.plugin.MindMapper\obj\Debug\net8.0-windows\refint\lighthouse.plugin.MindMapper.dll
 I:\Repos\OTB\src\Plugins\lighthouse.plugin.MindMapper\obj\Debug\net8.0-windows\lighthouse.plugin.MindMapper.pdb
 I:\Repos\OTB\src\Plugins\lighthouse.plugin.MindMapper\obj\Debug\net8.0-windows\ref\lighthouse.plugin.MindMapper.dll
+I:\Repos\OTB\src\Plugins\lighthouse.plugin.MindMapper\obj\Debug\net8.0-windows\lighthouse.plugin.MindMapper.sourcelink.json
