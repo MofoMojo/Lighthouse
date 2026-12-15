@@ -4,6 +4,8 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.5] — 2026-12-15
+
 ### Fixed
 - **UI Hardlock / Deadlock on File Saves & Bookmark Collapses**: Fixed a classic lock-ordering deadlock where `VaultService.RefreshIndex()` published `VaultChanged` while still holding `_syncLock` and UI views handled it with blocking `Dispatcher.Invoke(...)`. Now `_syncLock` is released before publishing events and all 14 UI event handlers across the shell and plugins use non-blocking `Dispatcher.BeginInvoke(...)`.
 - **Crash on Deleting/Archiving Folders in OneDrive Vaults**: Paused `FileSystemWatcher` during mutations and added retry-with-backoff `SafeDeleteDirectory` / `SafeMoveDirectory` in `VaultService` and `BookmarkStore` (plus a global `DispatcherUnhandledException` guard) so transient OneDrive/Windows file locks never crash Lighthouse.
@@ -17,7 +19,7 @@ All notable changes to **Lighthouse** are documented in this file.
 - **Full Task Editing (`✎`)**: Click `✎` on any task row across GTD and PARA views to edit Title, Details/Context Notes, Due Date (`DatePicker`), Defer/Tickler Date (`DatePicker`), `@Context`, Time, Energy, Waiting On, and Recurrence in a themed modal dialog.
 - **GTD Clarify Wizard Improvements**: Added WPF `DatePicker` for Due Date, multi-line `Details / Context Notes` (persisted as indented `  > ` Markdown lines), and explicit **💾 Save Changes (Keep in Inbox)** draft persistence.
 - **AI Skills (`skills/`)**: Created modular `SKILL.md` guides for GTD, PARA, Bookmarks, MindMapper, and Themes in `Documents\Lighthouse\skills\` and `skills/`.
-- **GitHub Release Publishing**: Added opt-in `-GitHubRelease` (plus `-Draft` and `-Prerelease`) switch to `publish.ps1`.
+- **GitHub Release Publishing & Automatic Changelog Stamping**: Added opt-in `-GitHubRelease` (plus `-Draft` and `-Prerelease`) to `publish.ps1`, which now also automatically promotes `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] — <date>` on version bumps and uses that exact section as the GitHub Release notes.
 - **`.gitignore`**: Added `.NET` / WPF `.gitignore` and untracked previously committed `bin/` and `obj/` build outputs.
 
 ## [0.1.2] — 2026-12-15

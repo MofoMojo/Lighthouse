@@ -8,7 +8,7 @@
     <ApplicationIcon>Assets\Lighthouse.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.1.4</Version>
+    <Version>0.1.5</Version>
     <Product>Lighthouse</Product>
     <Description>Local-first Plugin-Driven GTD + PARA + MindMapping Command Center</Description>
   </PropertyGroup>

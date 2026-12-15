@@ -35,6 +35,7 @@ $ErrorActionPreference = 'Stop'
 $slnPath = Join-Path $PSScriptRoot 'Lighthouse.sln'
 $projPath = Join-Path $PSScriptRoot 'src\Lighthouse.App\Lighthouse.App.csproj'
 $issPath = Join-Path $PSScriptRoot 'installer\Lighthouse.iss'
+$changelogPath = Join-Path $PSScriptRoot 'CHANGELOG.md'
 
 $dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
 if (-not $dotnet) {
@@ -81,6 +82,21 @@ switch ($VersionMode) {
             }
             Set-Content -Path $projPath -Value $raw -NoNewline -Encoding UTF8
             Write-Host "Updated Lighthouse.App.csproj <Version> -> $displayVersion" -ForegroundColor Cyan
+
+            # Automatically stamp CHANGELOG.md: promote ## [Unreleased] -> ## [<ver>] — <date>
+            if (Test-Path $changelogPath) {
+                $cl = (Get-Content -Path $changelogPath -Raw) -replace "`r`n", "`n"
+                $todayStr = (Get-Date).ToString('yyyy-MM-dd')
+                if ($cl -match '(?ms)^## \[Unreleased\]\n(.*?)(?=^## \[|\z)') {
+                    $unreleasedBody = $Matches[1].Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($unreleasedBody)) {
+                        $replacement = "## [Unreleased]`n`n## [$displayVersion] — $todayStr`n`n$unreleasedBody`n`n"
+                        $cl = [regex]::Replace($cl, '(?ms)^## \[Unreleased\]\n.*?(?=^## \[|\z)', $replacement, 1)
+                        Set-Content -Path $changelogPath -Value $cl -NoNewline -Encoding UTF8
+                        Write-Host "Stamped CHANGELOG.md -> [$displayVersion] — $todayStr" -ForegroundColor Cyan
+                    }
+                }
+            }
         }
     }
     'DateTime' {
@@ -220,10 +236,33 @@ if ($GitHubRelease) {
     if ($LASTEXITCODE -eq 0) {
         & $gh release upload $tag @releaseAssets --clobber | Out-Host
     } else {
-        $ghArgs = @('release', 'create', $tag) + $releaseAssets + @('--title', "Lighthouse $tag", '--generate-notes')
-        if ($Draft) { $ghArgs += '--draft' }
-        if ($Prerelease) { $ghArgs += '--prerelease' }
-        & $gh @ghArgs | Out-Host
+        # Extract this version's release notes directly from CHANGELOG.md when available
+        $notesFile = $null
+        if (Test-Path $changelogPath) {
+            $cl = (Get-Content -Path $changelogPath -Raw) -replace "`r`n", "`n"
+            $escapedVer = [regex]::Escape($displayVersion)
+            if ($cl -match "(?ms)^## \[$escapedVer\][^\n]*\n(.*?)(?=^## \[|\z)") {
+                $sectionNotes = $Matches[1].Trim()
+                if (-not [string]::IsNullOrWhiteSpace($sectionNotes)) {
+                    $notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "lighthouse-release-notes-$displayVersion.md"
+                    Set-Content -Path $notesFile -Value $sectionNotes -Encoding UTF8
+                }
+            }
+        }
+
+        try {
+            $ghArgs = @('release', 'create', $tag) + $releaseAssets + @('--title', "Lighthouse $tag")
+            if ($notesFile) {
+                $ghArgs += @('--notes-file', $notesFile)
+            } else {
+                $ghArgs += '--generate-notes'
+            }
+            if ($Draft) { $ghArgs += '--draft' }
+            if ($Prerelease) { $ghArgs += '--prerelease' }
+            & $gh @ghArgs | Out-Host
+        } finally {
+            if ($notesFile -and (Test-Path $notesFile)) { Remove-Item $notesFile -Force -ErrorAction SilentlyContinue }
+        }
     }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
