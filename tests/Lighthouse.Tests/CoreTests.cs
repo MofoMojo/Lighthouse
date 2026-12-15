@@ -176,8 +176,10 @@ public sealed class CoreTests : IDisposable
 
         BookmarkStore.AddBookmark(dotnetDir, "MS Docs", "learn.microsoft.com", "Official .NET docs");
 
+        BookmarkStore.SetFolderMetadata(rootDir, globalViewMode: "list");
         BookmarkStore.SetFolderMetadata(dotnetDir, borderColorHex: "#3B82F6", viewMode: "list", isCollapsed: true, sortOrder: 2);
         var tree = BookmarkStore.LoadTree(vaultRoot);
+        Assert.Equal("list", tree.GlobalViewMode);
         Assert.Equal(1, tree.TotalLinkCount);
         var dev = Assert.Single(tree.Subfolders);
         Assert.Equal("Dev", dev.Name);
@@ -361,6 +363,26 @@ public sealed class CoreTests : IDisposable
         Assert.True(vault.UndoLastAction());
         Assert.Single(vault.CurrentSnapshot.Projects);
         Assert.Equal("Alpha Launch", vault.CurrentSnapshot.Projects.Single().Title);
+
+        // Move a standalone Next Action into an Area, then Undo
+        var area = vault.CreateArea("Knowledge Lead");
+        vault.AddTaskToList(GtdListKind.NextAction, new GtdTask { Title = "Audit stale wiki docs", Context = "@work" });
+        var standalone = vault.CurrentSnapshot.AllTasks.Single(t => t.Title == "Audit stale wiki docs");
+        vault.MoveTaskToFile(standalone, area.FilePath, "Next Actions");
+        Assert.Single(vault.CurrentSnapshot.Areas.Single().Tasks, t => t.Title == "Audit stale wiki docs");
+
+        Assert.True(vault.UndoLastAction());
+        Assert.Empty(vault.CurrentSnapshot.Areas.Single().Tasks);
+
+        // Delete a .mmap file with Undo
+        var mapPath = Path.Combine(area.FolderPath, "brainstorm.mmap");
+        File.WriteAllText(mapPath, "{}");
+        vault.RefreshIndex();
+        Assert.Single(vault.CurrentSnapshot.MindMapFiles);
+        vault.DeleteFileWithUndo(mapPath, "brainstorm.mmap");
+        Assert.Empty(vault.CurrentSnapshot.MindMapFiles);
+        Assert.True(vault.UndoLastAction());
+        Assert.Single(vault.CurrentSnapshot.MindMapFiles);
     }
 
     public void Dispose()

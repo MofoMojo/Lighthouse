@@ -103,6 +103,7 @@ public sealed class BookmarksView : UserControl
     private void Reload()
     {
         _rootFolder = BookmarkStore.LoadTree(_host.Vault.ActiveVault.RootPath);
+        _globalViewMode = _rootFolder.GlobalViewMode;
         RenderBoard();
     }
 
@@ -241,14 +242,23 @@ public sealed class BookmarksView : UserControl
         foreach (var (id, label, tip) in modes)
         {
             var active = _globalViewMode == id;
+            var capId = id;
             var btn = active
-                ? UiKit.PrimaryButton(label, (_, _) => { _globalViewMode = id; RenderBoard(); }, new Thickness(4, 0, 0, 0))
-                : UiKit.SecondaryButton(label, (_, _) => { _globalViewMode = id; RenderBoard(); }, new Thickness(4, 0, 0, 0));
+                ? UiKit.PrimaryButton(label, (_, _) => SetGlobalViewMode(capId), new Thickness(4, 0, 0, 0))
+                : UiKit.SecondaryButton(label, (_, _) => SetGlobalViewMode(capId), new Thickness(4, 0, 0, 0));
             btn.Padding = new Thickness(9, 4, 9, 4);
             btn.FontSize = 11.5;
             btn.ToolTip = tip;
             _globalViewBar.Children.Add(btn);
         }
+    }
+
+    private void SetGlobalViewMode(string mode)
+    {
+        _globalViewMode = mode;
+        _rootFolder.GlobalViewMode = mode;
+        BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, globalViewMode: mode);
+        RenderBoard();
     }
 
     private void RenderBreadcrumbs()
@@ -314,7 +324,11 @@ public sealed class BookmarksView : UserControl
 
         controls.Children.Add(MiniHeaderBtn(effectiveList ? "⊞" : "☰", effectiveList ? "Switch this capsule to Icon Grid" : "Switch this capsule to Compact List", (_, _) =>
         {
-            _globalViewMode = "auto";
+            if (_globalViewMode != "auto")
+            {
+                _globalViewMode = "auto";
+                BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, globalViewMode: "auto");
+            }
             BookmarkStore.SetFolderMetadata(folder.FullPath, viewMode: effectiveList ? "grid" : "list");
             _host.Vault.RefreshIndex();
         }));
@@ -408,7 +422,6 @@ public sealed class BookmarksView : UserControl
             ToolTip = "Drag to reposition this folder capsule on the board"
         };
         dragHandle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-        AttachCapsuleDragSource(dragHandle, folder);
         leftHeader.Children.Add(dragHandle);
 
         var collapseBtn = MiniHeaderBtn(collapsed ? "▸" : "▾", collapsed ? "Expand folder" : "Collapse folder", (_, _) =>
@@ -427,7 +440,6 @@ public sealed class BookmarksView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Cursor = folder.Subfolders.Count > 0 ? Cursors.Hand : Cursors.SizeAll
         };
-        AttachCapsuleDragSource(titleWrap, folder);
         if (folder.Subfolders.Count > 0 && showSubfolderChips)
         {
             titleWrap.ToolTip = "Click to open this folder and its subfolders · Drag to reposition";
@@ -521,6 +533,26 @@ public sealed class BookmarksView : UserControl
             }
         }
 
+        var topInsertBar = new Border
+        {
+            Height = 4,
+            CornerRadius = new CornerRadius(2),
+            Margin = new Thickness(4, 0, 4, 6),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false
+        };
+        topInsertBar.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+
+        var bottomInsertBar = new Border
+        {
+            Height = 4,
+            CornerRadius = new CornerRadius(2),
+            Margin = new Thickness(4, 6, 4, 0),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false
+        };
+        bottomInsertBar.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+
         var capsule = new Border
         {
             CornerRadius = new CornerRadius(14),
@@ -542,8 +574,17 @@ public sealed class BookmarksView : UserControl
             capsule.BorderThickness = new Thickness(1);
         }
 
-        AttachDropTarget(capsule, folder.FullPath, isRoot ? "Bookmarks Bar" : folder.Name, folder.BorderColorHex);
-        return capsule;
+        // Wrap capsule with top/bottom insertion bars so folder drag shows clear "before / after" placement
+        var wrapperStack = new StackPanel();
+        wrapperStack.Children.Add(topInsertBar);
+        wrapperStack.Children.Add(capsule);
+        wrapperStack.Children.Add(bottomInsertBar);
+
+        var outerHost = new Border { Background = Brushes.Transparent, Child = wrapperStack };
+        AttachCapsuleDragSource(dragHandle, folder, capsule);
+        AttachCapsuleDragSource(titleWrap, folder, capsule);
+        AttachDropTarget(outerHost, capsule, topInsertBar, bottomInsertBar, folder.FullPath, isRoot ? "Bookmarks Bar" : folder.Name, folder.BorderColorHex);
+        return outerHost;
     }
 
     private Button BuildSubfolderChip(BookmarkFolder sub)
@@ -623,7 +664,7 @@ public sealed class BookmarksView : UserControl
         return chip;
     }
 
-    private static void AttachCapsuleDragSource(UIElement element, BookmarkFolder folder)
+    private static void AttachCapsuleDragSource(UIElement element, BookmarkFolder folder, Border visualCapsule)
     {
         Point? dragStart = null;
         element.PreviewMouseLeftButtonDown += (_, e) => dragStart = e.GetPosition(element);
@@ -634,26 +675,32 @@ public sealed class BookmarksView : UserControl
             if (Math.Abs(pos.X - dragStart.Value.X) > 7 || Math.Abs(pos.Y - dragStart.Value.Y) > 7)
             {
                 dragStart = null;
-                DragDrop.DoDragDrop(element, new DataObject(typeof(BookmarkFolder), folder), DragDropEffects.Move);
+                visualCapsule.Opacity = 0.45;
+                try
+                {
+                    DragDrop.DoDragDrop(element, new DataObject(typeof(BookmarkFolder), folder), DragDropEffects.Move);
+                }
+                finally
+                {
+                    visualCapsule.Opacity = 1.0;
+                }
             }
         };
     }
 
-    private void AttachDropTarget(Border capsule, string targetFolderPath, string displayName, string? originalColorHex)
+    private void AttachDropTarget(
+        Border outerHost,
+        Border capsule,
+        Border topInsertBar,
+        Border bottomInsertBar,
+        string targetFolderPath,
+        string displayName,
+        string? originalColorHex)
     {
-        capsule.AllowDrop = true;
-        capsule.DragOver += (_, e) =>
+        void ResetVisuals()
         {
-            if (e.Data.GetDataPresent(typeof(BookmarkItem)) || e.Data.GetDataPresent(typeof(BookmarkFolder)))
-            {
-                e.Effects = DragDropEffects.Move;
-                capsule.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
-                capsule.BorderThickness = new Thickness(2.4);
-                e.Handled = true;
-            }
-        };
-        capsule.DragLeave += (_, _) =>
-        {
+            topInsertBar.Visibility = Visibility.Collapsed;
+            bottomInsertBar.Visibility = Visibility.Collapsed;
             if (!string.IsNullOrWhiteSpace(originalColorHex))
             {
                 capsule.BorderBrush = BrushFromHex(originalColorHex);
@@ -664,9 +711,38 @@ public sealed class BookmarksView : UserControl
                 capsule.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
                 capsule.BorderThickness = new Thickness(1);
             }
-        };
-        capsule.Drop += (_, e) =>
+        }
+
+        outerHost.AllowDrop = true;
+        outerHost.DragOver += (_, e) =>
         {
+            if (e.Data.GetDataPresent(typeof(BookmarkItem)))
+            {
+                e.Effects = DragDropEffects.Move;
+                topInsertBar.Visibility = Visibility.Collapsed;
+                bottomInsertBar.Visibility = Visibility.Collapsed;
+                capsule.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                capsule.BorderThickness = new Thickness(2.4);
+                e.Handled = true;
+            }
+            else if (e.Data.GetData(typeof(BookmarkFolder)) is BookmarkFolder draggedFolder &&
+                     !draggedFolder.FullPath.Equals(targetFolderPath, StringComparison.OrdinalIgnoreCase))
+            {
+                e.Effects = DragDropEffects.Move;
+                var pos = e.GetPosition(outerHost);
+                var insertAfter = pos.Y >= outerHost.ActualHeight / 2.0;
+                topInsertBar.Visibility = insertAfter ? Visibility.Collapsed : Visibility.Visible;
+                bottomInsertBar.Visibility = insertAfter ? Visibility.Visible : Visibility.Collapsed;
+                e.Handled = true;
+            }
+        };
+        outerHost.DragLeave += (_, _) => ResetVisuals();
+        outerHost.Drop += (_, e) =>
+        {
+            var pos = e.GetPosition(outerHost);
+            var insertAfter = pos.Y >= outerHost.ActualHeight / 2.0;
+            ResetVisuals();
+
             if (e.Data.GetData(typeof(BookmarkItem)) is BookmarkItem draggedLink)
             {
                 e.Handled = true;
@@ -683,9 +759,9 @@ public sealed class BookmarksView : UserControl
                 e.Handled = true;
                 if (!draggedFolder.FullPath.Equals(targetFolderPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    BookmarkStore.ReorderCapsules(_displayedCapsuleFolders, draggedFolder.FullPath, targetFolderPath);
+                    BookmarkStore.ReorderCapsules(_displayedCapsuleFolders, draggedFolder.FullPath, targetFolderPath, insertAfter);
                     _host.Vault.RefreshIndex();
-                    _host.ShowToast($"Repositioned \"{draggedFolder.Name}\"");
+                    _host.ShowToast($"Moved \"{draggedFolder.Name}\" {(insertAfter ? "after" : "before")} \"{displayName}\"");
                 }
             }
         };

@@ -31,6 +31,7 @@ public sealed class BookmarkFolder
     public string RelativePath { get; set; } = string.Empty;
     public string? BorderColorHex { get; set; }
     public string ViewMode { get; set; } = "grid"; // "grid" | "list"
+    public string GlobalViewMode { get; set; } = "auto"; // "auto" | "grid" | "list" (stored on root _links.md)
     public int ColumnSpan { get; set; } = 1;       // 1..3 board columns
     public int InnerColumns { get; set; } = 0;     // 0 = Auto, 1..8 explicit inner columns
     public int BoardColumns { get; set; } = 0;     // 0 = Auto (stored on root _links.md)
@@ -108,6 +109,11 @@ public static partial class BookmarkStore
                 folder.BorderColorHex = col;
             if (fm.Frontmatter.TryGetValue("view", out var vm) && !string.IsNullOrWhiteSpace(vm))
                 folder.ViewMode = vm.Equals("list", StringComparison.OrdinalIgnoreCase) ? "list" : "grid";
+            if (fm.Frontmatter.TryGetValue("global_view", out var gv) && !string.IsNullOrWhiteSpace(gv))
+            {
+                var gvl = gv.ToLowerInvariant();
+                folder.GlobalViewMode = gvl is "grid" or "list" ? gvl : "auto";
+            }
             if (fm.Frontmatter.TryGetValue("span", out var spStr) && int.TryParse(spStr, out var spVal))
                 folder.ColumnSpan = Math.Clamp(spVal, 1, 4);
             if (fm.Frontmatter.TryGetValue("inner_columns", out var icStr) && int.TryParse(icStr, out var icVal))
@@ -181,6 +187,7 @@ public static partial class BookmarkStore
         string folderPath,
         string? borderColorHex = null,
         string? viewMode = null,
+        string? globalViewMode = null,
         int? columnSpan = null,
         int? innerColumns = null,
         int? boardColumns = null,
@@ -201,6 +208,12 @@ public static partial class BookmarkStore
         }
         if (!string.IsNullOrWhiteSpace(viewMode))
             doc.Frontmatter["view"] = viewMode.Equals("list", StringComparison.OrdinalIgnoreCase) ? "list" : "grid";
+        if (!string.IsNullOrWhiteSpace(globalViewMode))
+        {
+            var gvl = globalViewMode.ToLowerInvariant();
+            if (gvl is "grid" or "list") doc.Frontmatter["global_view"] = gvl;
+            else doc.Frontmatter.Remove("global_view");
+        }
         if (columnSpan.HasValue)
             doc.Frontmatter["span"] = Math.Clamp(columnSpan.Value, 1, 4).ToString();
         if (innerColumns.HasValue)
@@ -224,7 +237,11 @@ public static partial class BookmarkStore
         File.WriteAllText(linksFile, MarkdownParser.WriteFrontmatter(doc.Frontmatter, doc.Tags, doc.Body));
     }
 
-    public static void ReorderCapsules(IReadOnlyList<BookmarkFolder> currentOrder, string draggedFolderPath, string targetFolderPath)
+    public static void ReorderCapsules(
+        IReadOnlyList<BookmarkFolder> currentOrder,
+        string draggedFolderPath,
+        string targetFolderPath,
+        bool insertAfter = false)
     {
         var list = currentOrder.ToList();
         var srcIdx = list.FindIndex(f => f.FullPath.Equals(draggedFolderPath, StringComparison.OrdinalIgnoreCase));
@@ -233,7 +250,11 @@ public static partial class BookmarkStore
 
         var moved = list[srcIdx];
         list.RemoveAt(srcIdx);
-        list.Insert(dstIdx, moved);
+
+        // Recompute target index after removal so before/after placement is exact
+        var newTargetIdx = list.FindIndex(f => f.FullPath.Equals(targetFolderPath, StringComparison.OrdinalIgnoreCase));
+        var insertAt = insertAfter ? newTargetIdx + 1 : newTargetIdx;
+        list.Insert(Math.Clamp(insertAt, 0, list.Count), moved);
 
         for (var i = 0; i < list.Count; i++)
             SetFolderMetadata(list[i].FullPath, sortOrder: i);

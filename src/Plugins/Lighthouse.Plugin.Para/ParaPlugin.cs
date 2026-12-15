@@ -17,11 +17,22 @@ public sealed class ParaPlugin : ILighthousePlugin
     {
         host.RegisterView(new PluginViewDescriptor
         {
+            Id = "para.areas",
+            Title = "Areas",
+            Icon = "🌱",
+            Section = NavSection.Para,
+            Order = 10,
+            BadgeProvider = s => s.Areas.Count > 0 ? s.Areas.Count.ToString() : null,
+            CreateView = _ => new ParaExplorerView(host, ParaCategory.Areas)
+        });
+
+        host.RegisterView(new PluginViewDescriptor
+        {
             Id = "para.projects",
             Title = "Projects",
             Icon = "📁",
             Section = NavSection.Para,
-            Order = 10,
+            Order = 20,
             BadgeProvider = s => s.Projects.Count > 0 ? s.Projects.Count.ToString() : null,
             CreateView = param =>
             {
@@ -29,17 +40,6 @@ public sealed class ParaPlugin : ILighthousePlugin
                 if (param is string path) view.SelectFile(path);
                 return view;
             }
-        });
-
-        host.RegisterView(new PluginViewDescriptor
-        {
-            Id = "para.areas",
-            Title = "Areas",
-            Icon = "🌱",
-            Section = NavSection.Para,
-            Order = 20,
-            BadgeProvider = s => s.Areas.Count > 0 ? s.Areas.Count.ToString() : null,
-            CreateView = _ => new ParaExplorerView(host, ParaCategory.Areas)
         });
 
         host.RegisterView(new PluginViewDescriptor

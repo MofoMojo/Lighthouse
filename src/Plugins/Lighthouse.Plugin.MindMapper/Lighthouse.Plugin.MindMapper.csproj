@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Lighthouse.Core\Lighthouse.Core.csproj" />
+    <ProjectReference Include="..\..\Lighthouse.UI\Lighthouse.UI.csproj" />
   </ItemGroup>
 
 </Project>

@@ -153,6 +153,31 @@ public sealed class VaultService : IDisposable
         SaveSettings();
     }
 
+    public void UpdateVaultContexts(IEnumerable<string> contexts)
+    {
+        var cleaned = contexts
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c =>
+            {
+                var trimmed = c.Trim();
+                return trimmed.StartsWith('@') ? trimmed : "@" + trimmed;
+            })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var cfgPath = Path.Combine(ActiveVault.RootPath, ".lighthouse", "vault.json");
+        WithSuppressedWatcher(() =>
+        {
+            var cfg = LoadVaultConfig(ActiveVault.RootPath);
+            cfg.Contexts = cleaned;
+            var dir = Path.GetDirectoryName(cfgPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(cfgPath, JsonSerializer.Serialize(cfg, JsonOptions));
+        });
+        RefreshIndex();
+        _eventBus.PublishToast($"Saved {cleaned.Count} vault @context(s)");
+    }
+
     public VaultSnapshot RefreshIndex()
     {
         VaultSnapshot snap;
@@ -495,6 +520,34 @@ public sealed class VaultService : IDisposable
         BeginUndoCapture($"Delete task \"{task.Title}\"", task.FilePath);
         WithSuppressedWatcher(() => DeleteBlockFromFile(task.FilePath, task.LineIndex, 1 + task.DetailsLineCount));
         RefreshIndex();
+    }
+
+    public void MoveTaskToFile(GtdTask updatedTask, string targetFilePath, string targetSectionHeading)
+    {
+        if (updatedTask.FilePath.Equals(targetFilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateTask(updatedTask);
+            return;
+        }
+
+        BeginUndoCapture($"Move task \"{updatedTask.Title}\"", updatedTask.FilePath, targetFilePath);
+        var block = MarkdownParser.FormatTaskBlock(updatedTask);
+        WithSuppressedWatcher(() =>
+        {
+            DeleteBlockFromFile(updatedTask.FilePath, updatedTask.LineIndex, 1 + updatedTask.DetailsLineCount);
+            AppendLinesUnderHeading(targetFilePath, targetSectionHeading, block);
+        });
+        RefreshIndex();
+    }
+
+    public void DeleteFileWithUndo(string filePath, string? displayLabel = null)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return;
+        var label = displayLabel ?? Path.GetFileName(filePath);
+        BeginUndoCapture($"Delete {label}", filePath);
+        WithSuppressedWatcher(() => SafeDeleteFile(filePath));
+        RefreshIndex();
+        _eventBus.PublishToast($"Deleted: {label}");
     }
 
     public void AddTaskToList(GtdListKind listKind, GtdTask task)

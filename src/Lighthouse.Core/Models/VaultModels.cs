@@ -155,4 +155,18 @@ public sealed class VaultSnapshot
     public List<ParaItem> Archives { get; set; } = new();
     public List<GtdTask> AllTasks { get; set; } = new();
     public List<string> MindMapFiles { get; set; } = new();
+
+    public List<string> GetAllKnownContexts()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in Config.Contexts.Where(c => !string.IsNullOrWhiteSpace(c)))
+            set.Add(c.StartsWith('@') ? c.Trim() : "@" + c.Trim());
+        foreach (var t in AllTasks)
+            if (!string.IsNullOrWhiteSpace(t.Context))
+                set.Add(t.Context.StartsWith('@') ? t.Context.Trim() : "@" + t.Context.Trim());
+        foreach (var i in InboxItems)
+            if (!string.IsNullOrWhiteSpace(i.Context))
+                set.Add(i.Context.StartsWith('@') ? i.Context.Trim() : "@" + i.Context.Trim());
+        return set.OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
+    }
 }

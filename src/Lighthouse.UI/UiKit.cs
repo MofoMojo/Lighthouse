@@ -205,6 +205,12 @@ public static class UiKit
         var meta = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
         if (showProjectBadge && !string.IsNullOrWhiteSpace(task.ProjectTitle))
             meta.Children.Add(Pill("📁 " + task.ProjectTitle, "#E0E7FF", "#3730A3"));
+        else if (showProjectBadge && !string.IsNullOrWhiteSpace(task.AreaSlug))
+        {
+            var areaTitle = host.Vault.CurrentSnapshot.Areas
+                .FirstOrDefault(a => a.Slug.Equals(task.AreaSlug, StringComparison.OrdinalIgnoreCase))?.Title ?? task.AreaSlug;
+            meta.Children.Add(Pill("🌱 " + areaTitle, "#D1FAE5", "#065F46"));
+        }
         if (!string.IsNullOrWhiteSpace(task.Context))
             meta.Children.Add(Pill(task.Context, "#DCFCE7", "#166534"));
         if (!string.IsNullOrWhiteSpace(task.WaitingFor))
@@ -347,7 +353,7 @@ public static class UiKit
 
         var ctxCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 4, 6, 4) };
         ctxCombo.Items.Add("");
-        foreach (var c in host.Vault.CurrentSnapshot.Config.Contexts) ctxCombo.Items.Add(c);
+        foreach (var c in host.Vault.CurrentSnapshot.GetAllKnownContexts()) ctxCombo.Items.Add(c);
         ctxCombo.Text = task.Context ?? string.Empty;
         var fCtx = LabeledField("@Context", ctxCombo);
         Grid.SetColumn(fCtx, 0);
@@ -387,6 +393,38 @@ public static class UiKit
         Grid.SetColumn(fRec, 2);
         extraGrid.Children.Add(fRec);
         sp.Children.Add(extraGrid);
+
+        // Optional PARA Assignment (Area or Project) when PARA plugin is enabled
+        ComboBox? paraAssignCombo = null;
+        if (host.IsPluginEnabled("lighthouse.plugin.para"))
+        {
+            var snap = host.Vault.CurrentSnapshot;
+            paraAssignCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
+
+            var standalonePath = System.IO.Path.Combine(snap.Vault.RootPath, "_lists", "next-actions.md");
+            var standaloneItem = new ComboBoxItem { Content = "(Standalone GTD List)", Tag = (standalonePath, "Next Actions") };
+            paraAssignCombo.Items.Add(standaloneItem);
+            paraAssignCombo.SelectedItem = standaloneItem;
+
+            foreach (var a in snap.Areas)
+            {
+                var cbi = new ComboBoxItem { Content = $"🌱 Area: {a.Title}", Tag = (a.FilePath, "Next Actions") };
+                paraAssignCombo.Items.Add(cbi);
+                if (task.FilePath.Equals(a.FilePath, StringComparison.OrdinalIgnoreCase))
+                    paraAssignCombo.SelectedItem = cbi;
+            }
+            foreach (var p in snap.Projects.Where(p => p.Status.Equals("active", StringComparison.OrdinalIgnoreCase)))
+            {
+                var cbi = new ComboBoxItem { Content = $"📁 Project: {p.Title}", Tag = (p.FilePath, "Next Actions") };
+                paraAssignCombo.Items.Add(cbi);
+                if (task.FilePath.Equals(p.FilePath, StringComparison.OrdinalIgnoreCase))
+                    paraAssignCombo.SelectedItem = cbi;
+            }
+
+            var fPara = LabeledField("PARA Location (Area or Project)", paraAssignCombo);
+            fPara.Margin = new Thickness(0, 0, 0, 12);
+            sp.Children.Add(fPara);
+        }
 
         // Row 4: Editable Links & Emails list (edit label/URL, remove, or add additional links)
         var linksPanel = new StackPanel();
@@ -484,8 +522,22 @@ public static class UiKit
                 })
                 .ToList();
 
-            host.Vault.UpdateTask(task);
-            host.ShowToast("Task updated");
+            if (paraAssignCombo?.SelectedItem is ComboBoxItem selCbi &&
+                selCbi.Tag is ValueTuple<string, string> target &&
+                !target.Item1.Equals(task.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                var section = !string.IsNullOrWhiteSpace(task.WaitingFor) ? "Waiting For"
+                    : (!string.IsNullOrWhiteSpace(task.Recurrence) && target.Item1.EndsWith("_area.md", StringComparison.OrdinalIgnoreCase)
+                        ? "Recurring Rituals"
+                        : target.Item2);
+                host.Vault.MoveTaskToFile(task, target.Item1, section);
+                host.ShowToast("Task updated & moved");
+            }
+            else
+            {
+                host.Vault.UpdateTask(task);
+                host.ShowToast("Task updated");
+            }
             onMutated?.Invoke();
             dlg?.Close();
         }));

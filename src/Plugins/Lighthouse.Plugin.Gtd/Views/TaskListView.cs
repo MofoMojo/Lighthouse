@@ -157,13 +157,43 @@ public sealed class TaskListView : UserControl
         var today = DateOnly.FromDateTime(DateTime.Today);
         _filterPanel.Children.Clear();
 
-        if (_mode == TaskViewMode.NextActions)
+        var baseOpenNextActions = _mode == TaskViewMode.NextActions
+            ? snap.AllTasks
+                .Where(t => !t.IsCompleted
+                            && t.ListKind is GtdListKind.NextAction or GtdListKind.ProjectTask or GtdListKind.AreaRitual
+                            && string.IsNullOrEmpty(t.WaitingFor)
+                            && !t.IsDeferredFuture(today))
+                .ToList()
+            : null;
+
+        if (_mode == TaskViewMode.NextActions && baseOpenNextActions != null)
         {
-            foreach (var ctx in new[] { "All" }.Concat(snap.Config.Contexts))
+            // Dynamic @context pills: only show contexts that actually have open tasks (plus All)
+            var activeContextCounts = baseOpenNextActions
+                .Where(t => !string.IsNullOrWhiteSpace(t.Context))
+                .GroupBy(t => t.Context!, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (_selectedContext != "All" && !activeContextCounts.Any(g => g.Key.Equals(_selectedContext, StringComparison.OrdinalIgnoreCase)))
+                _selectedContext = "All";
+
+            var allBtn = _selectedContext == "All"
+                ? UiKit.PrimaryButton($"All ({baseOpenNextActions.Count})", (_, _) => { _selectedContext = "All"; Render(snap); }, new Thickness(0, 0, 6, 6))
+                : UiKit.SecondaryButton($"All ({baseOpenNextActions.Count})", (_, _) => { _selectedContext = "All"; Render(snap); }, new Thickness(0, 0, 6, 6));
+            allBtn.Padding = new Thickness(10, 4, 10, 4);
+            allBtn.FontSize = 12;
+            _filterPanel.Children.Add(allBtn);
+
+            foreach (var grp in activeContextCounts)
             {
-                var btn = ctx == _selectedContext
-                    ? UiKit.PrimaryButton(ctx, (_, _) => { _selectedContext = ctx; Render(snap); }, new Thickness(0, 0, 6, 6))
-                    : UiKit.SecondaryButton(ctx, (_, _) => { _selectedContext = ctx; Render(snap); }, new Thickness(0, 0, 6, 6));
+                var ctx = grp.Key;
+                var label = $"{ctx} ({grp.Count()})";
+                var isSelected = ctx.Equals(_selectedContext, StringComparison.OrdinalIgnoreCase);
+                var btn = isSelected
+                    ? UiKit.PrimaryButton(label, (_, _) => { _selectedContext = ctx; Render(snap); }, new Thickness(0, 0, 6, 6))
+                    : UiKit.SecondaryButton(label, (_, _) => { _selectedContext = ctx; Render(snap); }, new Thickness(0, 0, 6, 6));
                 btn.Padding = new Thickness(10, 4, 10, 4);
                 btn.FontSize = 12;
                 _filterPanel.Children.Add(btn);

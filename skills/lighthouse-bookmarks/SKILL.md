@@ -52,6 +52,7 @@ order: 0
 | `span` | `1`..`4` | How many masonry board columns this capsule spans |
 | `inner_columns` | `1`..`8` (omit for Auto) | Explicit inner icon/list columns inside this capsule |
 | `board_columns` | `1`..`6` (omit for Auto) | Root `_bookmarks/_links.md` only: fixed board column count |
+| `global_view` | `grid` \| `list` (omit for Per-Folder) | Root `_bookmarks/_links.md` only: force all folders to Grid or List |
 | `collapsed` | `true` (omit when expanded) | Starts capsule collapsed to its single-line header |
 | `order` | integer (`0`, `1`, `2`...) | Visual sort order among sibling capsules on the board |
 

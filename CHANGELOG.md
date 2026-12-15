@@ -4,6 +4,18 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.6] — 2026-12-15
+
+### Changed
+- **Dynamic `@Context` Discovery & Active-Only Filter Pills**: **⚡ Next Actions** now displays only `@context` filter pills that actually have open tasks (with live task counts, auto-resetting to `All` when empty), dropdowns auto-discover any custom `@context` typed on tasks or inbox items, and **`☰` → `🏷 Manage @Contexts…`** lets you edit your vault's saved default contexts directly in the UI.
+- **PARA Hierarchy Ordering (`Areas → Projects`)**: Listed **🌱 Areas** above **📁 Projects** in the sidebar and PARA Explorer tabs, and added a clickable **Projects in this Area** section on each Area's detail card for direct hierarchy drill-down.
+
+### Added
+- **Delete Mind Maps (with Confirmation & Undo)**: Added a `✕` delete button next to each linked mind map on PARA Project/Area cards and a **🗑 Delete** button in MindMapper's toolbar, backed by `VaultService.DeleteFileWithUndo`.
+- **Assign / Move Tasks to PARA Areas or Projects**: When the PARA plugin is enabled, both the **Edit Task (`✎`)** dialog and **GTD Clarify Wizard** let you associate or move any task directly into a **🌱 Area** (no Project required), a **📁 Project**, or `(Standalone List)` with full Undo support, and Area-linked tasks now display a `🌱 Area` badge in Next Actions.
+- **Directional Drop Insertion Bars for Bookmark Folders**: Dragging a bookmark folder capsule now dims the dragged capsule and displays a bold top or bottom accent insertion bar on target capsules to show exact **before / after** placement (distinct from the full-border glow when dropping an individual link inside a folder).
+- **Persistent Global Bookmark View Mode (`global_view`)**: Selecting **`⊞ All Grid`**, **`☰ All List`**, or **`⚙ Per-Folder`** in Bookmarks now persists in `_bookmarks/_links.md` frontmatter so forcing all folders to Grid or List sticks across view switches and restarts.
+
 ## [0.1.5] — 2026-12-15
 
 ### Fixed

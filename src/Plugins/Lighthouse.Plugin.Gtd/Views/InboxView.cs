@@ -253,20 +253,23 @@ public sealed class InboxView : UserControl
 
         var ctxCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 5, 6, 5) };
         ctxCombo.Items.Add("");
-        foreach (var c in snap.Config.Contexts) ctxCombo.Items.Add(c);
-        ctxCombo.Text = !string.IsNullOrWhiteSpace(item.Context) ? item.Context : (snap.Config.Contexts.FirstOrDefault() ?? "");
+        var knownContexts = snap.GetAllKnownContexts();
+        foreach (var c in knownContexts) ctxCombo.Items.Add(c);
+        ctxCombo.Text = !string.IsNullOrWhiteSpace(item.Context) ? item.Context : string.Empty;
         var ctxField = UiKit.LabeledField("@Context (where/tool)", ctxCombo);
         Grid.SetColumn(ctxField, 0);
         metaGrid.Children.Add(ctxField);
 
         var projCombo = new ComboBox { Padding = new Thickness(6, 5, 6, 5) };
-        projCombo.Items.Add("(Standalone List)");
+        projCombo.Items.Add(new ComboBoxItem { Content = "(Standalone List)", Tag = null });
         if (paraEnabled)
         {
+            foreach (var a in snap.Areas)
+                projCombo.Items.Add(new ComboBoxItem { Content = $"🌱 Area: {a.Title}", Tag = (a.FilePath, "Next Actions") });
             foreach (var p in snap.Projects.Where(p => p.Status == "active"))
-                projCombo.Items.Add(p.Title);
+                projCombo.Items.Add(new ComboBoxItem { Content = $"📁 Project: {p.Title}", Tag = (p.FilePath, "Next Actions") });
             projCombo.SelectedIndex = 0;
-            var projField = UiKit.LabeledField("Assign to PARA Project", projCombo);
+            var projField = UiKit.LabeledField("Assign to PARA Area or Project", projCombo);
             Grid.SetColumn(projField, 2);
             metaGrid.Children.Add(projField);
         }
@@ -363,10 +366,8 @@ public sealed class InboxView : UserControl
         row1.Children.Add(UiKit.PrimaryButton("→ Move to Next Actions", (_, _) =>
         {
             var t = BuildTask();
-            var selectedProjTitle = projCombo.SelectedIndex > 0 ? projCombo.SelectedItem?.ToString() : null;
-            var proj = selectedProjTitle != null ? snap.Projects.FirstOrDefault(p => p.Title == selectedProjTitle) : null;
-            if (proj != null)
-                _host.Vault.AddTaskToFile(proj.FilePath, "Next Actions", t);
+            if (projCombo.SelectedItem is ComboBoxItem cbi && cbi.Tag is ValueTuple<string, string> target)
+                _host.Vault.AddTaskToFile(target.Item1, target.Item2, t);
             else
                 _host.Vault.AddTaskToList(GtdListKind.NextAction, t);
             _host.Vault.RemoveInboxItem(item);

@@ -513,6 +513,7 @@ public sealed class MainWindow : Window
         AddSectionHeader("WORKSPACE");
         if (_vault.CanUndo)
             AddMenuItem($"↶  Undo: {_vault.LastUndoDescription}", TryUndoVaultAction, bold: true);
+        AddMenuItem("🏷  Manage @Contexts…", ManageVaultContexts);
         AddMenuItem("📝  Open Vault in VS Code", () => _host.OpenInVsCode(_vault.ActiveVault.RootPath));
         AddMenuItem("🔄  Refresh Vault Index (F5)", () => { _vault.RefreshIndex(); ShowToast("Vault refreshed"); });
         AddMenuItem("🌱  Seed Starter Examples", () => _vault.SeedStarterContentIntoActiveVault());
@@ -561,6 +562,45 @@ public sealed class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(next))
             _vault.RenameVault(current.Id, next);
+    }
+
+    private void ManageVaultContexts()
+    {
+        Window? dlg = null;
+        var sp = new StackPanel();
+        var hint = new TextBlock
+        {
+            Text = "Customize the default @Contexts suggested in dropdowns for this vault (comma or newline separated). Any custom @context you type on a task is also auto-discovered.",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(hint);
+
+        var tb = UiKit.StyledTextBox("@deepwork, @comms, @1on1, @review...", 300);
+        tb.AcceptsReturn = true;
+        tb.TextWrapping = TextWrapping.Wrap;
+        tb.MinHeight = 85;
+        tb.VerticalContentAlignment = VerticalAlignment.Top;
+        tb.Text = string.Join("\n", _vault.CurrentSnapshot.Config.Contexts);
+        var field = UiKit.LabeledField($"Saved @Contexts for {_vault.ActiveVault.Name}", tb);
+        field.Margin = new Thickness(0, 0, 0, 14);
+        sp.Children.Add(field);
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        btnRow.Children.Add(UiKit.SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        btnRow.Children.Add(UiKit.PrimaryButton("💾 Save @Contexts", (_, _) =>
+        {
+            var entries = tb.Text.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            _vault.UpdateVaultContexts(entries);
+            dlg?.Close();
+        }));
+        sp.Children.Add(btnRow);
+
+        dlg = ThemedDialog.CreateModal(this, "Manage Vault @Contexts", sp, width: 450);
+        dlg.Loaded += (_, _) => tb.Focus();
+        dlg.ShowDialog();
     }
 
     private void AddNewVault()

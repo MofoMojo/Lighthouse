@@ -6,6 +6,7 @@ using System.Windows.Media;
 using Lighthouse.Core.Markdown;
 using Lighthouse.Core.Models;
 using Lighthouse.Core.Plugins;
+using Lighthouse.UI;
 using MindMapper.Controls;
 using MindMapper.Models;
 using MindMapper.Services;
@@ -57,6 +58,7 @@ public sealed class MindMapperPluginView : UserControl
 
         toolbar.Children.Add(ToolBtn("＋ New", (_, _) => CreateNewStandaloneMap()));
         toolbar.Children.Add(ToolBtn("💾 Save", (_, _) => SaveCurrent()));
+        toolbar.Children.Add(ToolBtn("🗑 Delete", (_, _) => DeleteCurrentMap(), "Delete the currently open .mmap file"));
         toolbar.Children.Add(ToolBtn("＋ Subtopic", (_, _) => InsertSubtopic()));
         toolbar.Children.Add(ToolBtn("＋ Sibling", (_, _) => InsertSibling()));
         toolbar.Children.Add(ToolBtn("↶", (_, _) => DoUndo(), "Undo (Ctrl+Z)"));
@@ -289,6 +291,42 @@ public sealed class MindMapperPluginView : UserControl
         _host.Vault.RefreshIndex();
         LoadFile(path);
         _host.ShowToast("Created new mind map");
+    }
+
+    private void DeleteCurrentMap()
+    {
+        if (string.IsNullOrWhiteSpace(_currentFilePath) || !File.Exists(_currentFilePath))
+        {
+            _host.ShowToast("No saved mind map file to delete");
+            return;
+        }
+
+        var mapName = Path.GetFileName(_currentFilePath);
+        if (!Lighthouse.UI.ThemedDialog.Confirm(
+            Window.GetWindow(this),
+            "Delete Mind Map",
+            $"Delete mind map \"{mapName}\" from this vault?",
+            confirmLabel: "Delete",
+            isDanger: true))
+            return;
+
+        var toDelete = _currentFilePath;
+        _currentFilePath = null;
+        _host.Vault.DeleteFileWithUndo(toDelete, mapName);
+
+        var remaining = _host.Vault.CurrentSnapshot.MindMapFiles;
+        if (remaining.Count > 0)
+        {
+            LoadFile(remaining[0]);
+        }
+        else
+        {
+            var doc = DocumentService.CreateStarterDocument();
+            doc.Title = "Brainstorm";
+            _canvas.SetDocument(doc, doc.Root.Id, recenter: true);
+            SyncPickers();
+            UpdateStatus("Unsaved draft");
+        }
     }
 
     private void SaveCurrent()

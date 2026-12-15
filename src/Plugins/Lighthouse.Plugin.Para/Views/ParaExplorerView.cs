@@ -159,8 +159,8 @@ public sealed class ParaExplorerView : UserControl
         _tabsPanel.Children.Clear();
         var tabs = new (ParaCategory Cat, string Label, int Count)[]
         {
+            (ParaCategory.Areas, "🌱 Areas", snap.Areas.Count),
             (ParaCategory.Projects, "📁 Projects", snap.Projects.Count),
-            (ParaCategory.Areas, "🧭 Areas", snap.Areas.Count),
             (ParaCategory.Resources, "📚 Resources", snap.Resources.Count),
             (ParaCategory.Archives, "🗄 Archives", snap.Archives.Count)
         };
@@ -446,6 +446,50 @@ public sealed class ParaExplorerView : UserControl
                     newOutcomeOrFocus: outcomeBox.Text);
             }));
             sp.Children.Add(saveRow);
+
+            // Hierarchy drill-down: when viewing an Area, list its active Projects right on the card!
+            if (isArea && item.Category == ParaCategory.Areas)
+            {
+                var childProjects = _host.Vault.CurrentSnapshot.Projects
+                    .Where(p => string.Equals(p.AreaSlug, item.Slug, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                var projHdr = new TextBlock
+                {
+                    Text = $"PROJECTS IN THIS AREA ({childProjects.Count})",
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Margin = new Thickness(0, 2, 0, 6)
+                };
+                projHdr.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+                sp.Children.Add(projHdr);
+
+                if (childProjects.Count == 0)
+                {
+                    var noneTb = new TextBlock { Text = "No projects linked to this area yet.", FontSize = 12, Margin = new Thickness(0, 0, 0, 12) };
+                    noneTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+                    sp.Children.Add(noneTb);
+                }
+                else
+                {
+                    var projWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+                    foreach (var cp in childProjects)
+                    {
+                        var targetProj = cp;
+                        projWrap.Children.Add(UiKit.SecondaryButton(
+                            $"📁 {cp.Title} ({cp.CompletedTaskCount}/{cp.Tasks.Count})",
+                            (_, _) =>
+                            {
+                                _activeCategory = ParaCategory.Projects;
+                                _selected = targetProj;
+                                _editRawMarkdown = false;
+                                Render(_host.Vault.CurrentSnapshot);
+                            },
+                            new Thickness(0, 0, 6, 6)));
+                    }
+                    sp.Children.Add(projWrap);
+                }
+            }
         }
         else if (isResource)
         {
@@ -510,7 +554,26 @@ public sealed class ParaExplorerView : UserControl
             var mmWrap = new WrapPanel();
             foreach (var mm in item.MindMapPaths)
             {
-                mmWrap.Children.Add(UiKit.SecondaryButton("🧠 " + Path.GetFileName(mm), (_, _) => _host.OpenFile(mm), new Thickness(0, 0, 6, 6)));
+                var mapPath = mm;
+                var mapName = Path.GetFileName(mm);
+                var pillGroup = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 6) };
+                pillGroup.Children.Add(UiKit.SecondaryButton("🧠 " + mapName, (_, _) => _host.OpenFile(mapPath)));
+                var delMapBtn = UiKit.SecondaryButton("✕", (_, _) =>
+                {
+                    if (ThemedDialog.Confirm(
+                        Window.GetWindow(this),
+                        "Delete Mind Map",
+                        $"Delete mind map \"{mapName}\" from {item.Title}?",
+                        confirmLabel: "Delete",
+                        isDanger: true))
+                    {
+                        _host.Vault.DeleteFileWithUndo(mapPath, mapName);
+                    }
+                }, new Thickness(2, 0, 0, 0));
+                delMapBtn.Padding = new Thickness(7, 5, 7, 5);
+                delMapBtn.ToolTip = $"Delete {mapName}";
+                pillGroup.Children.Add(delMapBtn);
+                mmWrap.Children.Add(pillGroup);
             }
             sp.Children.Add(mmWrap);
         }
