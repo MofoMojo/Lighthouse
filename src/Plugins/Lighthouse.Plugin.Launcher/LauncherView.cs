@@ -718,6 +718,8 @@ public sealed class LauncherView : UserControl
     private static bool CanAcceptDrop(IDataObject data) =>
         data.GetDataPresent(typeof(LauncherItem)) ||
         data.GetDataPresent(DataFormats.FileDrop) ||
+        data.GetDataPresent("UniformResourceLocatorW") ||
+        data.GetDataPresent("UniformResourceLocator") ||
         data.GetDataPresent(DataFormats.UnicodeText) ||
         data.GetDataPresent(DataFormats.Text);
 
@@ -743,17 +745,28 @@ public sealed class LauncherView : UserControl
             }
         }
 
-        var rawText = (data.GetData(DataFormats.UnicodeText) as string) ?? (data.GetData(DataFormats.Text) as string);
+        string? rawText = null;
+        if (data.GetDataPresent("UniformResourceLocatorW") && data.GetData("UniformResourceLocatorW") is MemoryStream msW)
+        {
+            rawText = System.Text.Encoding.Unicode.GetString(msW.ToArray()).TrimEnd('\0');
+        }
+        else if (data.GetDataPresent("UniformResourceLocator") && data.GetData("UniformResourceLocator") is MemoryStream msA)
+        {
+            rawText = System.Text.Encoding.ASCII.GetString(msA.ToArray()).TrimEnd('\0');
+        }
+        rawText ??= (data.GetData(DataFormats.UnicodeText) as string) ?? (data.GetData(DataFormats.Text) as string);
+
         if (!string.IsNullOrWhiteSpace(rawText))
         {
             var (label, target) = MarkdownParser.NormalizeLinkInput(rawText.Split('\n')[0].Trim());
+            target = NormalizeUrlIfDomain(target);
             if (target.Contains("://", StringComparison.Ordinal) ||
                 target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ||
                 target.StartsWith("outlook:", StringComparison.OrdinalIgnoreCase) ||
                 File.Exists(target) ||
                 Directory.Exists(target))
             {
-                var name = label == target && Uri.TryCreate(target, UriKind.Absolute, out var uri)
+                var name = (label == target || string.IsNullOrWhiteSpace(label)) && Uri.TryCreate(target, UriKind.Absolute, out var uri)
                     ? uri.Host.Replace("www.", "", StringComparison.OrdinalIgnoreCase)
                     : label;
                 LauncherStore.AddItem(destGroupDir, new LauncherItem { Name = name, Target = target });
@@ -764,6 +777,24 @@ public sealed class LauncherView : UserControl
         }
 
         return false;
+    }
+
+    private static string NormalizeUrlIfDomain(string target)
+    {
+        var t = target.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(t)) return t;
+        if (!t.Contains("://", StringComparison.Ordinal) &&
+            !t.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) &&
+            !t.StartsWith("outlook:", StringComparison.OrdinalIgnoreCase) &&
+            !Path.IsPathRooted(t) &&
+            !t.Contains('\\') &&
+            t.Contains('.') &&
+            !File.Exists(t) &&
+            !Directory.Exists(t))
+        {
+            return "https://" + t;
+        }
+        return t;
     }
 
     private Button BuildIconTile(LauncherItem item)
@@ -853,7 +884,7 @@ public sealed class LauncherView : UserControl
         return btn;
     }
 
-    private static Border BuildIconBadge(LauncherItem item, double boxSize, double imgSize, double radius)
+    private Border BuildIconBadge(LauncherItem item, double boxSize, double imgSize, double radius)
     {
         var holder = new Border
         {
@@ -884,20 +915,27 @@ public sealed class LauncherView : UserControl
             glyph.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
         holder.Child = glyph;
 
-        if (!item.IsWebUrl && !item.IsDirectory)
+        void ApplyImage(ImageSource img)
         {
-            LauncherIconCache.LoadIconAsync(item.Target, img =>
+            holder.Child = new Image
             {
-                holder.Child = new Image
-                {
-                    Source = img,
-                    Width = imgSize,
-                    Height = imgSize,
-                    Stretch = Stretch.Uniform,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-            });
+                Source = img,
+                Width = imgSize,
+                Height = imgSize,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        if (item.Target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            item.Target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            LauncherIconCache.LoadWebFaviconAsync(_host.Vault.ActiveVault.RootPath, item.Target, ApplyImage);
+        }
+        else if (!item.IsWebUrl && !item.IsDirectory)
+        {
+            LauncherIconCache.LoadIconAsync(item.Target, ApplyImage);
         }
 
         return holder;
@@ -1065,9 +1103,14 @@ public sealed class LauncherView : UserControl
         row.Children.Add(UiKit.PrimaryButton(existing == null ? "Add to Launcher" : "Save", (_, _) =>
         {
             var (normLabel, normTarget) = MarkdownParser.NormalizeLinkInput(targetBox.Text, nameBox.Text);
+            normTarget = NormalizeUrlIfDomain(normTarget);
             if (string.IsNullOrWhiteSpace(normTarget)) return;
 
-            var finalName = string.IsNullOrWhiteSpace(nameBox.Text) ? normLabel : nameBox.Text.Trim();
+            var finalName = string.IsNullOrWhiteSpace(nameBox.Text)
+                ? (normLabel == normTarget && Uri.TryCreate(normTarget, UriKind.Absolute, out var uri)
+                    ? uri.Host.Replace("www.", "", StringComparison.OrdinalIgnoreCase)
+                    : normLabel)
+                : nameBox.Text.Trim();
             if (existing == null)
             {
                 LauncherStore.AddItem(groupDir, new LauncherItem

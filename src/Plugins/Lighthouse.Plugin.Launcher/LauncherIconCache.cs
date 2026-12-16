@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -11,6 +12,7 @@ namespace Lighthouse.Plugin.Launcher;
 internal static class LauncherIconCache
 {
     private static readonly ConcurrentDictionary<string, ImageSource> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     private const uint ShgfiIcon = 0x000000100;
     private const uint ShgfiLargeIcon = 0x000000000;
@@ -39,6 +41,54 @@ internal static class LauncherIconCache
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    public static void LoadWebFaviconAsync(string vaultRoot, string url, Action<ImageSource> onLoaded)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
+            return;
+
+        var host = uri.Host.ToLowerInvariant();
+        if (Cache.TryGetValue(host, out var cached))
+        {
+            onLoaded(cached);
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var cacheDir = Path.Combine(vaultRoot, "_launcher", "_favicons");
+                Directory.CreateDirectory(cacheDir);
+                var safeHost = string.Concat(host.Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '-' ? c : '_'));
+                var filePath = Path.Combine(cacheDir, safeHost + ".png");
+
+                if (!File.Exists(filePath))
+                {
+                    var faviconUrl = $"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(host)}&sz=64";
+                    var bytes = await Http.GetByteArrayAsync(faviconUrl);
+                    if (bytes.Length < 100) return;
+                    await File.WriteAllBytesAsync(filePath, bytes);
+                }
+
+                var data = await File.ReadAllBytesAsync(filePath);
+                using var ms = new MemoryStream(data);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+
+                Cache[host] = bmp;
+                Application.Current?.Dispatcher.BeginInvoke(() => onLoaded(bmp));
+            }
+            catch
+            {
+                // Fall back to 🌐 badge
+            }
+        });
+    }
 
     public static void LoadIconAsync(string targetPath, Action<ImageSource> onLoaded)
     {

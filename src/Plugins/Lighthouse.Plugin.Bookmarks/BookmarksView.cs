@@ -1309,6 +1309,13 @@ public sealed class BookmarksView : UserControl
         copyMi.Click += (_, _) => { Clipboard.SetText(item.Url); _host.ShowToast("Copied URL"); };
         menu.Items.Add(copyMi);
 
+        if (_host.IsPluginEnabled("lighthouse.plugin.launcher"))
+        {
+            var addToLauncherMi = new MenuItem { Header = "🚀 Add to App Launcher" };
+            addToLauncherMi.Click += (_, _) => AddBookmarkToAppLauncher(item);
+            menu.Items.Add(addToLauncherMi);
+        }
+
         var editMi = new MenuItem { Header = "✎ Edit / Move..." };
         editMi.Click += (_, _) => ShowBookmarkDialog(item, Path.GetDirectoryName(item.FilePath) ?? _rootFolder.FullPath);
         menu.Items.Add(editMi);
@@ -1333,6 +1340,78 @@ public sealed class BookmarksView : UserControl
         menu.Items.Add(delMi);
 
         return menu;
+    }
+
+    private void AddBookmarkToAppLauncher(BookmarkItem item)
+    {
+        var rootPath = _host.Vault.ActiveVault.RootPath;
+        if (string.IsNullOrWhiteSpace(rootPath)) return;
+
+        var launcherRoot = Path.Combine(rootPath, "_launcher");
+        var groups = new List<(string Label, string Dir)> { ("Quick Launch (Root)", launcherRoot) };
+        if (Directory.Exists(launcherRoot))
+        {
+            foreach (var sub in Directory.GetDirectories(launcherRoot).OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
+            {
+                var name = Path.GetFileName(sub);
+                if (name.StartsWith('.') || name.StartsWith('_')) continue;
+                groups.Add((name, sub));
+            }
+        }
+
+        string destDir = launcherRoot;
+        string destName = "Quick Launch";
+        if (groups.Count > 1)
+        {
+            Window? dlg = null;
+            var sp = new StackPanel();
+            var combo = new ComboBox { Padding = new Thickness(6, 5, 6, 5) };
+            foreach (var (lbl, dir) in groups)
+                combo.Items.Add(new ComboBoxItem { Content = lbl, Tag = dir });
+            combo.SelectedIndex = 0;
+
+            var field = UiKit.LabeledField($"Add \"{item.Name}\" to Launcher group:", combo);
+            field.Margin = new Thickness(0, 0, 0, 14);
+            sp.Children.Add(field);
+
+            var confirmed = false;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            row.Children.Add(UiKit.SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+            row.Children.Add(UiKit.PrimaryButton("Add to Launcher", (_, _) =>
+            {
+                if (combo.SelectedItem is ComboBoxItem cbi && cbi.Tag is string d)
+                {
+                    destDir = d;
+                    destName = cbi.Content?.ToString() ?? "Quick Launch";
+                    confirmed = true;
+                }
+                dlg?.Close();
+            }));
+            sp.Children.Add(row);
+
+            dlg = ThemedDialog.CreateModal(Window.GetWindow(this), "Add to App Launcher", sp, width: 400);
+            dlg.ShowDialog();
+            if (!confirmed) return;
+        }
+
+        Directory.CreateDirectory(destDir);
+        var appsFile = Path.Combine(destDir, "_apps.md");
+        var descPart = string.IsNullOrWhiteSpace(item.Description) ? "" : $" | {item.Description.Trim()}";
+        var line = $"- [{item.Name.Trim()}]({item.Url.Trim()}){descPart}";
+        if (!File.Exists(appsFile))
+        {
+            var title = Path.GetFileName(destDir) == "_launcher" ? "Quick Launch" : Path.GetFileName(destDir);
+            File.WriteAllText(appsFile, $"---\nview: grid\n---\n\n# {title}\n\n{line}\n");
+        }
+        else
+        {
+            var existing = File.ReadAllText(appsFile);
+            if (!existing.EndsWith('\n')) existing += "\n";
+            File.WriteAllText(appsFile, existing + line + "\n");
+        }
+
+        _host.Vault.RefreshIndex();
+        _host.ShowToast($"Added \"{item.Name}\" to App Launcher ({destName})");
     }
 
     private void PromptNewFolder(string parentPath)

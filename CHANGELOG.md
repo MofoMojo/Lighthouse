@@ -7,6 +7,9 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [1.0.4] — 2026-12-16
 
 ### Added
+- **Add URLs & Bookmarks to App Launcher**:
+  - **URL Support & Favicons in App Launcher**: Enhanced `LauncherView` to auto-prepend `https://` for bare domains (e.g. `github.com`), accept browser URL drags (`UniformResourceLocator`), and display cached website favicons (`_launcher/_favicons/`).
+  - **Bookmark → App Launcher (`🚀 Add to App Launcher`)**: Right-clicking any bookmark in **Bookmarks** now offers **`🚀 Add to App Launcher`** when the App Launcher plugin is enabled (with a group picker when Launcher groups exist).
 - **Resizable & Persistent Notes Window**: The PARA Markdown Notes dialog is now resizable from any edge or corner and remembers its dimensions across invocations and restarts (`AppSettings.NoteDialogWidth` / `NoteDialogHeight`).
 - **Rendered Markdown Preview with `Markdig` (`MarkdownRenderer`)**: Added `Markdig`-powered Markdown rendering (headings, bold/italic/strikethrough, tables, task lists, code blocks, blockquotes, and clickable links) with a **`👁 Preview` / `✎ Edit`** toggle on PARA **Notes**, **Overview & Purpose**, **Outcome Vision**, **Status**, and **Resource Notes** (populated notes/fields open in Preview by default without losing unsaved edits on toggle).
 
