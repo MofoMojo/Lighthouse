@@ -257,18 +257,46 @@ if ($GitHubRelease) {
     if ($LASTEXITCODE -eq 0) {
         & $gh release upload $tag @releaseAssets --clobber | Out-Host
     } else {
-        # Extract this version's release notes directly from CHANGELOG.md when available
+        # Extract this version's release notes directly from CHANGELOG.md when available;
+        # otherwise build notes from commits since the previous tag, or fall back to the latest changelog section
         $notesFile = $null
+        $sectionNotes = $null
         if (Test-Path $changelogPath) {
             $cl = (Get-Content -Path $changelogPath -Raw) -replace "`r`n", "`n"
             $escapedVer = [regex]::Escape($displayVersion)
             if ($cl -match "(?ms)^## \[$escapedVer\][^\n]*\n(.*?)(?=^## \[|\z)") {
-                $sectionNotes = $Matches[1].Trim()
-                if (-not [string]::IsNullOrWhiteSpace($sectionNotes)) {
-                    $notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "lighthouse-release-notes-$displayVersion.md"
-                    Set-Content -Path $notesFile -Value $sectionNotes -Encoding UTF8
+                $candidate = $Matches[1].Trim()
+                if (-not [string]::IsNullOrWhiteSpace($candidate)) {
+                    $sectionNotes = $candidate
                 }
             }
+
+            if (-not $sectionNotes) {
+                $prevTag = (& git -C $PSScriptRoot tag --sort=-v:refname 2>$null | Where-Object { $_ -ne $tag } | Select-Object -First 1)
+                if ($prevTag) {
+                    $commitBullets = (& git -C $PSScriptRoot log "$prevTag..HEAD" --pretty=format:"- %s" 2>$null) |
+                        Where-Object { $_ -and $_ -notmatch '^- Release v\d' }
+                    if ($commitBullets) {
+                        $sectionNotes = "### Changes since $prevTag`n" + ($commitBullets -join "`n")
+                    }
+                }
+            }
+
+            if (-not $sectionNotes) {
+                $matchesAll = [regex]::Matches($cl, '(?ms)^## \[(?!Unreleased\])([^\]]+)\][^\n]*\n(.*?)(?=^## \[|\z)')
+                foreach ($m in $matchesAll) {
+                    $body = $m.Groups[2].Value.Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($body)) {
+                        $sectionNotes = $body
+                        break
+                    }
+                }
+            }
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($sectionNotes)) {
+            $notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "lighthouse-release-notes-$displayVersion.md"
+            Set-Content -Path $notesFile -Value $sectionNotes -Encoding UTF8
         }
 
         try {

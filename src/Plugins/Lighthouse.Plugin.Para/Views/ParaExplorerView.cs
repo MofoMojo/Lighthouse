@@ -229,6 +229,8 @@ public sealed class ParaExplorerView : UserControl
                     pills.Children.Add(UiKit.Pill("⚠ Needs Next Action", "#FEE2E2", "#991B1B"));
                 if (item.DueDate.HasValue)
                     pills.Children.Add(UiKit.Pill("📅 " + item.DueDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#334155"));
+                else if (item.Category == ParaCategory.Projects)
+                    pills.Children.Add(UiKit.Pill("📅 Ongoing", "#F1F5F9", "#475569"));
                 if (!string.IsNullOrWhiteSpace(item.AreaSlug))
                     pills.Children.Add(UiKit.Pill("🧭 " + item.AreaSlug, "#E0E7FF", "#3730A3"));
                 if (item.Category is ParaCategory.Projects or ParaCategory.Areas)

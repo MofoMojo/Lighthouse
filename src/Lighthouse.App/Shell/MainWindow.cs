@@ -180,9 +180,20 @@ public sealed class MainWindow : Window
         brand.Children.Add(_hamburgerBtn);
 
         brand.Children.Add(CreateLighthouseMark(22));
-        var logo = new TextBlock { Text = "Lighthouse", FontSize = 17, FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        var logo = new TextBlock { Text = "Lighthouse", FontSize = 17, FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         logo.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
         brand.Children.Add(logo);
+
+        var verLabel = new TextBlock
+        {
+            Text = $"v{GitHubReleaseUpdater.GetCurrentVersion().ToString(3)}",
+            FontSize = 11.5,
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(0, 2, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        verLabel.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        brand.Children.Add(verLabel);
 
         _vaultPillText = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         _vaultPillText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
@@ -587,14 +598,24 @@ public sealed class MainWindow : Window
         if (_host.IsPluginEnabled(ThemePlugin.PluginId))
             AddMenuItem("🎨  Theme Studio", () => NavigateTo("tools.themes"));
         AddMenuItem("🔌  Manage Plugins", () => NavigateTo("core.plugins"));
+        var curVerStr = GitHubReleaseUpdater.GetCurrentVersion().ToString(3);
         AddMenuItem(
-            _availableUpdate != null ? $"⬆  Update Available (v{_availableUpdate.Version})…" : "🔄  Check for Updates…",
+            _availableUpdate != null ? $"⬆  Update Available (v{_availableUpdate.Version})…" : $"🔄  Check for Updates… (v{curVerStr})",
             () =>
             {
                 if (_availableUpdate != null) ShowUpdateDialog(_availableUpdate);
                 else _ = CheckForUpdatesAsync(silent: false);
             },
             bold: _availableUpdate != null);
+
+        var verFooter = new TextBlock
+        {
+            Text = $"Lighthouse v{curVerStr}",
+            FontSize = 11,
+            Margin = new Thickness(10, 6, 10, 2)
+        };
+        verFooter.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(verFooter);
 
         var border = new Border
         {

@@ -4,6 +4,15 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-16
+
+### Added
+- **`Ongoing` Badge for Undated PARA Projects**: Projects without a target due date now display a **`📅 Ongoing`** pill in the left-hand PARA Explorer list.
+- **Visible App Version Indicator**: Added the running `v<version>` label next to the **Lighthouse** wordmark in the top bar and at the bottom of the **`☰` menu**.
+
+### Fixed
+- **Release Notes Fallback on Minor/Major Bumps (`publish.ps1`)**: When publishing a release without a matching `## [<ver>]` section in `CHANGELOG.md`, `publish.ps1` now generates notes from commits since the previous tag or falls back to the latest populated changelog section instead of posting a bare `compare/...` link.
+
 ## [0.1.10] — 2026-12-16
 
 ### Added
