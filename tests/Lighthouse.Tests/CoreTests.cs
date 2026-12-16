@@ -3,6 +3,7 @@ using Lighthouse.Core.Markdown;
 using Lighthouse.Core.Models;
 using Lighthouse.Core.Plugins;
 using Lighthouse.Core.Themes;
+using Lighthouse.Core.Updates;
 using Lighthouse.Core.Vault;
 using Lighthouse.Plugin.Bookmarks;
 using Lighthouse.Plugin.Launcher;
@@ -359,6 +360,35 @@ public sealed class CoreTests : IDisposable
         LauncherStore.DeleteGroup(devDir);
         var afterDelete = LauncherStore.LoadTree(vaultRoot);
         Assert.Empty(afterDelete.Subgroups);
+    }
+
+    [Fact]
+    public void GitHubReleaseUpdater_ParsesNewerReleaseAndAssets()
+    {
+        var json = """
+        {
+          "tag_name": "v1.0.0",
+          "name": "Lighthouse v1.0.0",
+          "draft": false,
+          "html_url": "https://github.com/MofoMojo/Lighthouse/releases/tag/v1.0.0",
+          "body": "- New App Launcher",
+          "assets": [
+            { "name": "Lighthouse-v1.0.0-Setup.exe", "browser_download_url": "https://example.com/Setup.exe" },
+            { "name": "Lighthouse-v1.0.0-portable-win-x64.zip", "browser_download_url": "https://example.com/portable.zip" },
+            { "name": "Lighthouse-v1.0.0-slim-win-x64.zip", "browser_download_url": "https://example.com/slim.zip" }
+          ]
+        }
+        """;
+
+        var newer = GitHubReleaseUpdater.ParseReleaseJson(json, new Version(0, 1, 9));
+        Assert.NotNull(newer);
+        Assert.Equal(new Version(1, 0, 0), newer!.Version);
+        Assert.Equal("https://example.com/Setup.exe", newer.SetupAssetUrl);
+        Assert.Equal("https://example.com/portable.zip", newer.PortableZipUrl);
+        Assert.Equal("https://example.com/slim.zip", newer.SlimZipUrl);
+
+        // Same or older version should return null
+        Assert.Null(GitHubReleaseUpdater.ParseReleaseJson(json, new Version(1, 0, 0)));
     }
 
     [Fact]

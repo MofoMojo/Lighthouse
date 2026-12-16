@@ -13,6 +13,7 @@ using Lighthouse.App.Themes;
 using Lighthouse.Core.Models;
 using Lighthouse.Core.Plugins;
 using Lighthouse.Core.Themes;
+using Lighthouse.Core.Updates;
 using Lighthouse.Core.Vault;
 using Lighthouse.Plugin.Gtd;
 using Lighthouse.Plugin.Para;
@@ -39,7 +40,9 @@ public sealed class MainWindow : Window
     private readonly Border _toastBanner;
     private readonly TextBlock _toastText;
     private readonly Button _toastUndoBtn;
+    private readonly Button _toastUpdateBtn;
     private readonly DispatcherTimer _toastTimer;
+    private ReleaseInfo? _availableUpdate;
     private readonly Button _maxRestoreBtn;
     private readonly Border _windowFrame;
 
@@ -132,6 +135,13 @@ public sealed class MainWindow : Window
             Title = "Seed Starter Example Items into Active Vault",
             Category = "Core",
             Execute = ConfirmAndSeedStarter
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
+            Id = "core.check-updates",
+            Title = "Check for Lighthouse Updates",
+            Category = "Core",
+            Execute = () => _ = CheckForUpdatesAsync(silent: false)
         });
 
         // Load Built-in Plugins + External DLL Plugins from /plugins
@@ -257,9 +267,30 @@ public sealed class MainWindow : Window
         _toastUndoBtn.SetResourceReference(Control.BackgroundProperty, "AccentBrush");
         _toastUndoBtn.Click += (_, _) => TryUndoVaultAction();
 
+        _toastUpdateBtn = new Button
+        {
+            Content = "⬆ Upgrade",
+            Padding = new Thickness(9, 3, 9, 3),
+            Margin = new Thickness(10, 0, 0, 0),
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Visibility = Visibility.Collapsed
+        };
+        _toastUpdateBtn.SetResourceReference(Control.BackgroundProperty, "AccentBrush");
+        _toastUpdateBtn.Click += (_, _) =>
+        {
+            if (_toastBanner != null) _toastBanner.Visibility = Visibility.Collapsed;
+            var update = _availableUpdate;
+            if (update != null) ShowUpdateDialog(update);
+        };
+
         var toastRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         toastRow.Children.Add(_toastText);
         toastRow.Children.Add(_toastUndoBtn);
+        toastRow.Children.Add(_toastUpdateBtn);
 
         _toastBanner = new Border
         {
@@ -283,6 +314,12 @@ public sealed class MainWindow : Window
         _windowFrame = new Border { BorderThickness = new Thickness(1), Child = rootGrid };
         _windowFrame.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         Content = _windowFrame;
+
+        Loaded += async (_, _) =>
+        {
+            await Task.Delay(2000);
+            await CheckForUpdatesAsync(silent: true);
+        };
 
         StateChanged += (_, _) =>
         {
@@ -539,6 +576,14 @@ public sealed class MainWindow : Window
         if (_host.IsPluginEnabled(ThemePlugin.PluginId))
             AddMenuItem("🎨  Theme Studio", () => NavigateTo("tools.themes"));
         AddMenuItem("🔌  Manage Plugins", () => NavigateTo("core.plugins"));
+        AddMenuItem(
+            _availableUpdate != null ? $"⬆  Update Available (v{_availableUpdate.Version})…" : "🔄  Check for Updates…",
+            () =>
+            {
+                if (_availableUpdate != null) ShowUpdateDialog(_availableUpdate);
+                else _ = CheckForUpdatesAsync(silent: false);
+            },
+            bold: _availableUpdate != null);
 
         var border = new Border
         {
@@ -651,15 +696,141 @@ public sealed class MainWindow : Window
         ShowToast($"Theme: {_themeService.ActiveTheme.Name}");
     }
 
-    private void ShowToast(string message)
+    private void ShowToast(string message, bool showUpdateAction = false)
     {
         _toastText.Text = message;
-        var showUndo = _vault.CanUndo && !message.StartsWith("Undid:", StringComparison.OrdinalIgnoreCase);
+        var showUndo = !showUpdateAction && _vault.CanUndo && !message.StartsWith("Undid:", StringComparison.OrdinalIgnoreCase);
         _toastUndoBtn.Visibility = showUndo ? Visibility.Visible : Visibility.Collapsed;
+        _toastUpdateBtn.Visibility = showUpdateAction && _availableUpdate != null ? Visibility.Visible : Visibility.Collapsed;
         _toastBanner.Visibility = Visibility.Visible;
-        _toastTimer.Interval = TimeSpan.FromSeconds(showUndo ? 5.0 : 2.8);
+        _toastTimer.Interval = TimeSpan.FromSeconds(showUpdateAction ? 7.0 : (showUndo ? 5.0 : 2.8));
         _toastTimer.Stop();
         _toastTimer.Start();
+    }
+
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        try
+        {
+            if (!silent)
+                ShowToast("Checking for updates…");
+
+            var release = await GitHubReleaseUpdater.CheckForUpdateAsync();
+            if (release != null)
+            {
+                _availableUpdate = release;
+                if (silent)
+                    ShowToast($"Lighthouse v{release.Version} is available", showUpdateAction: true);
+                else
+                    ShowUpdateDialog(release);
+            }
+            else if (!silent)
+            {
+                var cur = GitHubReleaseUpdater.GetCurrentVersion();
+                ShowToast($"You're up to date (v{cur.ToString(3)})");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+                ShowToast($"Update check failed: {ex.Message}");
+        }
+    }
+
+    private void ShowUpdateDialog(ReleaseInfo release)
+    {
+        Window? dlg = null;
+        var cur = GitHubReleaseUpdater.GetCurrentVersion();
+        var sp = new StackPanel();
+
+        var summary = new TextBlock
+        {
+            Text = $"A new version of Lighthouse is available: v{release.Version} (current: v{cur.ToString(3)}).",
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        summary.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        sp.Children.Add(summary);
+
+        if (!string.IsNullOrWhiteSpace(release.Notes))
+        {
+            var notesBox = new TextBox
+            {
+                Text = release.Notes.Trim(),
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Height = 180,
+                Padding = new Thickness(10, 8, 10, 8),
+                BorderThickness = new Thickness(1),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            notesBox.SetResourceReference(Control.BackgroundProperty, "InputBrush");
+            notesBox.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+            notesBox.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+            sp.Children.Add(notesBox);
+        }
+
+        var statusTb = new TextBlock
+        {
+            Text = string.Empty,
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 8),
+            Visibility = Visibility.Collapsed
+        };
+        statusTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        sp.Children.Add(statusTb);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        Button? upgradeBtn = null;
+        Button? laterBtn = null;
+
+        if (!string.IsNullOrWhiteSpace(release.HtmlUrl))
+        {
+            row.Children.Add(UiKit.SecondaryButton("🌐 View on GitHub", (_, _) => _host.OpenLink(release.HtmlUrl), new Thickness(0, 0, 8, 0)));
+        }
+
+        laterBtn = UiKit.SecondaryButton("Later", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0));
+        row.Children.Add(laterBtn);
+
+        upgradeBtn = UiKit.PrimaryButton($"⬆ Upgrade to v{release.Version}", async (_, _) =>
+        {
+            upgradeBtn!.IsEnabled = false;
+            laterBtn!.IsEnabled = false;
+            statusTb.Visibility = Visibility.Visible;
+            statusTb.Text = "Preparing update…";
+
+            try
+            {
+                var shouldShutdown = await GitHubReleaseUpdater.DownloadAndLaunchUpgradeAsync(
+                    release,
+                    msg => Dispatcher.BeginInvoke(() => statusTb.Text = msg));
+
+                if (shouldShutdown)
+                {
+                    dlg?.Close();
+                    Application.Current?.Shutdown();
+                }
+                else
+                {
+                    dlg?.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                statusTb.Text = $"Upgrade failed: {ex.Message}";
+                upgradeBtn.IsEnabled = true;
+                laterBtn.IsEnabled = true;
+            }
+        });
+        row.Children.Add(upgradeBtn);
+        sp.Children.Add(row);
+
+        dlg = ThemedDialog.CreateModal(this, $"Update Available — {release.Title}", sp, width: 500);
+        dlg.ShowDialog();
     }
 
     private static Button HeaderBtn(string text, RoutedEventHandler onClick, string? tip = null)
