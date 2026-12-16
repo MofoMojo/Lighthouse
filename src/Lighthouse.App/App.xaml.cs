@@ -65,6 +65,7 @@ public partial class App : Application
             return;
         }
 
+        Exit += (_, _) => vault.Dispose();
         var window = new MainWindow(vault, events);
         MainWindow = window;
         window.Show();

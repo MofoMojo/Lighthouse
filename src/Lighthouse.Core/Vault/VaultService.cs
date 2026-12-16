@@ -1249,6 +1249,14 @@ public sealed class VaultService : IDisposable
         catch { /* Fallback to defaults */ }
     }
 
+    public void SaveNoteDialogSize(double width, double height)
+    {
+        if (width < 320 || height < 240) return;
+        Settings.NoteDialogWidth = Math.Round(width);
+        Settings.NoteDialogHeight = Math.Round(height);
+        SaveSettings();
+    }
+
     private void SaveSettings()
     {
         var dir = Path.GetDirectoryName(_settingsPath);

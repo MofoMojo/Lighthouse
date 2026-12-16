@@ -7,7 +7,11 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [1.0.4] — 2026-12-16
 
 ### Added
+- **Resizable & Persistent Notes Window**: The PARA Markdown Notes dialog is now resizable from any edge or corner and remembers its dimensions across invocations and restarts (`AppSettings.NoteDialogWidth` / `NoteDialogHeight`).
 - **Rendered Markdown Preview with `Markdig` (`MarkdownRenderer`)**: Added `Markdig`-powered Markdown rendering (headings, bold/italic/strikethrough, tables, task lists, code blocks, blockquotes, and clickable links) with a **`👁 Preview` / `✎ Edit`** toggle on PARA **Notes**, **Overview & Purpose**, **Outcome Vision**, **Status**, and **Resource Notes** (populated notes/fields open in Preview by default without losing unsaved edits on toggle).
+
+### Fixed
+- **Detached Updater Helper & Explicit Vault Mutex Release**: Updated [GitHubReleaseUpdater.cs](I:/Repos/Lighthouse/src/Lighthouse.Core/Updates/GitHubReleaseUpdater.cs) to launch the update helper with `UseShellExecute = true` from `%TEMP%` (with handle-release delay and `%TEMP%\lighthouse-last-update.log`), and disposed `VaultService` on `Application.Exit` in [App.xaml.cs](I:/Repos/Lighthouse/src/Lighthouse.App/App.xaml.cs) so `Lighthouse.exe` relaunches cleanly after upgrading.
 
 ### Changed
 - **Dedicated `NOTES` Section on PARA Projects & Areas**: Moved **`＋ Note`** out of the link input row into its own **`NOTES`** section header (with `📝` note pills grouped cleanly beneath it) above `EMAILS, LINKS & ATTACHMENTS`.

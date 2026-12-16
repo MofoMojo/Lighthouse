@@ -12,21 +12,42 @@ namespace Lighthouse.UI;
 /// </summary>
 public static class ThemedDialog
 {
-    public static Window CreateModal(Window? owner, string title, UIElement bodyContent, double width = 440)
+    public static Window CreateModal(
+        Window? owner,
+        string title,
+        UIElement bodyContent,
+        double width = 440,
+        double? height = null,
+        bool resizable = false)
     {
         var win = new Window
         {
             Owner = owner ?? Application.Current?.MainWindow,
             Title = title,
             Width = width,
-            SizeToContent = SizeToContent.Height,
+            SizeToContent = resizable ? SizeToContent.Manual : SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             WindowStyle = WindowStyle.None,
-            AllowsTransparency = true,
+            AllowsTransparency = !resizable,
             Background = Brushes.Transparent,
-            ResizeMode = ResizeMode.NoResize,
+            ResizeMode = resizable ? ResizeMode.CanResizeWithGrip : ResizeMode.NoResize,
             ShowInTaskbar = false
         };
+        if (resizable)
+        {
+            win.Height = height ?? 520;
+            win.MinWidth = 420;
+            win.MinHeight = 360;
+            win.SetResourceReference(Control.BackgroundProperty, "SurfaceBrush");
+            System.Windows.Shell.WindowChrome.SetWindowChrome(win, new System.Windows.Shell.WindowChrome
+            {
+                CaptionHeight = 0,
+                ResizeBorderThickness = new Thickness(7),
+                GlassFrameThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(0),
+                UseAeroCaptionButtons = false
+            });
+        }
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         var closeBtn = new Button
@@ -59,18 +80,34 @@ public static class ThemedDialog
                 win.DragMove();
         };
 
-        var stack = new StackPanel();
-        stack.Children.Add(header);
-        stack.Children.Add(bodyContent);
+        UIElement layout;
+        if (resizable)
+        {
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Grid.SetRow(header, 0);
+            Grid.SetRow(bodyContent, 1);
+            grid.Children.Add(header);
+            grid.Children.Add(bodyContent);
+            layout = grid;
+        }
+        else
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(header);
+            stack.Children.Add(bodyContent);
+            layout = stack;
+        }
 
         var frame = new Border
         {
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(resizable ? 0 : 12),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(18),
-            Margin = new Thickness(14),
-            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 6, Opacity = 0.32, Color = Colors.Black },
-            Child = stack
+            Margin = new Thickness(resizable ? 0 : 14),
+            Effect = resizable ? null : new DropShadowEffect { BlurRadius = 22, ShadowDepth = 6, Opacity = 0.32, Color = Colors.Black },
+            Child = layout
         };
         frame.SetResourceReference(Border.BackgroundProperty, "CardBrush");
         frame.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");

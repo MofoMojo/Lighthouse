@@ -143,14 +143,23 @@ public static class GitHubReleaseUpdater
 
             onStatus?.Invoke("Launching installer…");
             var exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory.TrimEnd('\\', '/'), "Lighthouse.exe");
+            var appDir = Path.GetDirectoryName(exePath) ?? AppContext.BaseDirectory.TrimEnd('\\', '/');
             var pid = Environment.ProcessId;
             var scriptPath = Path.Combine(tempRoot, "run-installer-update.ps1");
+            var logPath = Path.Combine(Path.GetTempPath(), "lighthouse-last-update.log");
 
             var script = $@"
+$log = ""{logPath}""
+""$(Get-Date -Format o) Waiting for PID {pid}"" | Out-File -FilePath $log -Encoding UTF8
 $pidToWait = {pid}
 while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 200 }}
-Start-Process -FilePath ""{setupPath}"" -ArgumentList ""/SILENT /CLOSEAPPLICATIONS /NORESTART"" -Wait
-Start-Process -FilePath ""{exePath}""
+Start-Sleep -Milliseconds 500
+""$(Get-Date -Format o) Running Setup.exe"" | Add-Content -Path $log
+$p = Start-Process -FilePath ""{setupPath}"" -ArgumentList ""/SILENT /CLOSEAPPLICATIONS /NORESTART"" -PassThru -Wait
+""$(Get-Date -Format o) Setup.exe exited with $($p.ExitCode)"" | Add-Content -Path $log
+Start-Sleep -Milliseconds 400
+""$(Get-Date -Format o) Relaunching {exePath}"" | Add-Content -Path $log
+Start-Process -FilePath ""{exePath}"" -WorkingDirectory ""{appDir}""
 Start-Sleep -Seconds 2
 Remove-Item -Path ""{tempRoot}"" -Recurse -Force -ErrorAction SilentlyContinue
 ";
@@ -160,8 +169,9 @@ Remove-Item -Path ""{tempRoot}"" -Recurse -Force -ErrorAction SilentlyContinue
             {
                 FileName = "powershell.exe",
                 Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true
+                WorkingDirectory = Path.GetTempPath(),
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden
             });
             return true;
         }
@@ -186,12 +196,19 @@ Remove-Item -Path ""{tempRoot}"" -Recurse -Force -ErrorAction SilentlyContinue
             var exePath = Environment.ProcessPath ?? Path.Combine(targetDir, "Lighthouse.exe");
             var pid = Environment.ProcessId;
             var scriptPath = Path.Combine(tempRoot, "apply-update.ps1");
+            var logPath = Path.Combine(Path.GetTempPath(), "lighthouse-last-update.log");
 
             var script = $@"
+$log = ""{logPath}""
+""$(Get-Date -Format o) Waiting for PID {pid}"" | Out-File -FilePath $log -Encoding UTF8
 $pidToWait = {pid}
 while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 200 }}
+Start-Sleep -Milliseconds 500
+""$(Get-Date -Format o) Copying files to {targetDir}"" | Add-Content -Path $log
 Copy-Item -Path ""{extractDir}\*"" -Destination ""{targetDir}"" -Recurse -Force
-Start-Process -FilePath ""{exePath}""
+Start-Sleep -Milliseconds 300
+""$(Get-Date -Format o) Relaunching {exePath}"" | Add-Content -Path $log
+Start-Process -FilePath ""{exePath}"" -WorkingDirectory ""{targetDir}""
 Start-Sleep -Seconds 2
 Remove-Item -Path ""{tempRoot}"" -Recurse -Force -ErrorAction SilentlyContinue
 ";
@@ -201,8 +218,9 @@ Remove-Item -Path ""{tempRoot}"" -Recurse -Force -ErrorAction SilentlyContinue
             {
                 FileName = "powershell.exe",
                 Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true
+                WorkingDirectory = Path.GetTempPath(),
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden
             });
             return true;
         }

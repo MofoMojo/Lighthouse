@@ -79,15 +79,19 @@ public static class MarkdownRenderer
     /// Creates a labeled Markdown field with a "Preview / Edit" toggle in the header row.
     /// The underlying TextBox always holds the live text so toggling never loses unsaved edits.
     /// </summary>
-    public static (StackPanel Container, TextBox Editor) CreateToggleableField(
+    public static (Grid Container, TextBox Editor) CreateToggleableField(
         string label,
         TextBox editor,
         IPluginHost? host = null,
         string? baseFolder = null,
         bool startInPreview = false,
-        double previewMaxHeight = 200)
+        double previewMaxHeight = 200,
+        bool stretchVertical = false)
     {
-        var outer = new StackPanel();
+        var outer = new Grid();
+        outer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        outer.RowDefinitions.Add(new RowDefinition { Height = stretchVertical ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
 
         var isPreview = startInPreview && !string.IsNullOrWhiteSpace(editor.Text);
@@ -96,8 +100,17 @@ public static class MarkdownRenderer
             host,
             baseFolder,
             minHeight: Math.Max(48, editor.MinHeight),
-            maxHeight: previewMaxHeight);
-        if (!double.IsNaN(editor.Height) && editor.Height > 0)
+            maxHeight: stretchVertical ? double.PositiveInfinity : previewMaxHeight);
+        if (stretchVertical)
+        {
+            editor.Height = double.NaN;
+            editor.MaxHeight = double.PositiveInfinity;
+            editor.VerticalAlignment = VerticalAlignment.Stretch;
+            previewBox.Height = double.NaN;
+            previewBox.MaxHeight = double.PositiveInfinity;
+            previewBox.VerticalAlignment = VerticalAlignment.Stretch;
+        }
+        else if (!double.IsNaN(editor.Height) && editor.Height > 0)
         {
             previewBox.Height = editor.Height;
             previewBox.MaxHeight = double.PositiveInfinity;
@@ -143,6 +156,9 @@ public static class MarkdownRenderer
         lbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
         header.Children.Add(lbl);
 
+        Grid.SetRow(header, 0);
+        Grid.SetRow(editor, 1);
+        Grid.SetRow(previewBox, 1);
         outer.Children.Add(header);
         outer.Children.Add(editor);
         outer.Children.Add(previewBox);

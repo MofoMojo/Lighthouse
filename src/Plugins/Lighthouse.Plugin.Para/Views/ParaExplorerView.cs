@@ -904,7 +904,10 @@ public sealed class ParaExplorerView : UserControl
     private void ShowMarkdownNoteDialog(ParaItem parentItem, string? existingNotePath = null, string? initialTitle = null)
     {
         Window? dlg = null;
-        var sp = new StackPanel();
+        var sp = new Grid();
+        sp.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        sp.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        sp.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var isNew = string.IsNullOrWhiteSpace(existingNotePath);
 
         var titleBox = UiKit.StyledTextBox("e.g. Architecture Notes, PG Escalation Path, Meeting Summary...", 240);
@@ -915,12 +918,13 @@ public sealed class ParaExplorerView : UserControl
         }
         var fTitle = UiKit.LabeledField("Note Title", titleBox);
         fTitle.Margin = new Thickness(0, 0, 0, 10);
+        Grid.SetRow(fTitle, 0);
         sp.Children.Add(fTitle);
 
         var bodyBox = UiKit.StyledTextBox("Write or paste Markdown content here...", 240);
         bodyBox.AcceptsReturn = true;
         bodyBox.TextWrapping = TextWrapping.Wrap;
-        bodyBox.Height = 260;
+        bodyBox.MinHeight = 140;
         bodyBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         bodyBox.VerticalContentAlignment = VerticalAlignment.Top;
         if (!isNew && File.Exists(existingNotePath))
@@ -932,8 +936,9 @@ public sealed class ParaExplorerView : UserControl
             _host,
             parentItem.FolderPath,
             startInPreview: !isNew,
-            previewMaxHeight: 360);
+            stretchVertical: true);
         fBody.Margin = new Thickness(0, 0, 0, 14);
+        Grid.SetRow(fBody, 1);
         sp.Children.Add(fBody);
 
         var row = new DockPanel();
@@ -996,13 +1001,24 @@ public sealed class ParaExplorerView : UserControl
             dlg?.Close();
         }));
         row.Children.Add(rightBtns);
+        Grid.SetRow(row, 2);
         sp.Children.Add(row);
+
+        var savedW = _host.Vault.Settings.NoteDialogWidth is >= 420 ? _host.Vault.Settings.NoteDialogWidth.Value : 640;
+        var savedH = _host.Vault.Settings.NoteDialogHeight is >= 360 ? _host.Vault.Settings.NoteDialogHeight.Value : 540;
 
         dlg = ThemedDialog.CreateModal(
             Window.GetWindow(this),
             isNew ? $"New Markdown Note — {parentItem.Title}" : $"Note — {titleBox.Text}",
             sp,
-            width: 580);
+            width: savedW,
+            height: savedH,
+            resizable: true);
+        dlg.Closing += (_, _) =>
+        {
+            if (dlg.ActualWidth >= 420 && dlg.ActualHeight >= 360)
+                _host.Vault.SaveNoteDialogSize(dlg.ActualWidth, dlg.ActualHeight);
+        };
         dlg.Loaded += (_, _) => (isNew ? titleBox : bodyBox).Focus();
         dlg.ShowDialog();
     }

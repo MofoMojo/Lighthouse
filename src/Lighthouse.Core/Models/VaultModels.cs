@@ -33,6 +33,8 @@ public sealed class AppSettings
 {
     public List<VaultEntry> Vaults { get; set; } = new();
     public string? ActiveVaultId { get; set; }
+    public double? NoteDialogWidth { get; set; }
+    public double? NoteDialogHeight { get; set; }
     public string Theme { get; set; } = "Light";
     public List<string> DisabledPluginIds { get; set; } = new();
 }
