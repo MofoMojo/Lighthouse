@@ -4,6 +4,14 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.4] — 2026-12-16
+
+### Added
+- **Rendered Markdown Preview with `Markdig` (`MarkdownRenderer`)**: Added `Markdig`-powered Markdown rendering (headings, bold/italic/strikethrough, tables, task lists, code blocks, blockquotes, and clickable links) with a **`👁 Preview` / `✎ Edit`** toggle on PARA **Notes**, **Overview & Purpose**, **Outcome Vision**, **Status**, and **Resource Notes** (populated notes/fields open in Preview by default without losing unsaved edits on toggle).
+
+### Changed
+- **Dedicated `NOTES` Section on PARA Projects & Areas**: Moved **`＋ Note`** out of the link input row into its own **`NOTES`** section header (with `📝` note pills grouped cleanly beneath it) above `EMAILS, LINKS & ATTACHMENTS`.
+
 ## [1.0.2] — 2026-12-16
 
 ### Added
@@ -12,6 +20,7 @@ All notable changes to **Lighthouse** are documented in this file.
 - **Visible App Version Indicator**: Added the running `v<version>` label next to the **Lighthouse** wordmark in the top bar and at the bottom of the **`☰` menu**.
 
 ### Fixed
+- **Guaranteed Relaunch After In-App `Setup.exe` Upgrade (`GitHubReleaseUpdater`)**: Updated the Inno Setup upgrade path to wait for the current process to exit, run `Setup.exe /SILENT /CLOSEAPPLICATIONS /NORESTART -Wait`, and relaunch `Lighthouse.exe` automatically (matching the Portable/Slim `.zip` updater).
 - **Release Notes Fallback on Minor/Major Bumps (`publish.ps1`)**: When publishing a release without a matching `## [<ver>]` section in `CHANGELOG.md`, `publish.ps1` now generates notes from commits since the previous tag or falls back to the latest populated changelog section instead of posting a bare `compare/...` link.
 
 ## [0.1.10] — 2026-12-16

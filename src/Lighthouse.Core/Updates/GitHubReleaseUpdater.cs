@@ -134,7 +134,7 @@ public static class GitHubReleaseUpdater
         var tempRoot = Path.Combine(Path.GetTempPath(), $"lighthouse-update-{release.Version}");
         Directory.CreateDirectory(tempRoot);
 
-        // 1. Installed via Inno Setup -> download Setup.exe and run silent upgrade + auto-relaunch
+        // 1. Installed via Inno Setup -> download Setup.exe and run silent upgrade + guaranteed relaunch
         if (IsInstalledCopy() && !string.IsNullOrWhiteSpace(release.SetupAssetUrl))
         {
             onStatus?.Invoke($"Downloading installer v{release.Version}…");
@@ -142,11 +142,26 @@ public static class GitHubReleaseUpdater
             await DownloadFileAsync(release.SetupAssetUrl, setupPath, ct);
 
             onStatus?.Invoke("Launching installer…");
+            var exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory.TrimEnd('\\', '/'), "Lighthouse.exe");
+            var pid = Environment.ProcessId;
+            var scriptPath = Path.Combine(tempRoot, "run-installer-update.ps1");
+
+            var script = $@"
+$pidToWait = {pid}
+while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 200 }}
+Start-Process -FilePath ""{setupPath}"" -ArgumentList ""/SILENT /CLOSEAPPLICATIONS /NORESTART"" -Wait
+Start-Process -FilePath ""{exePath}""
+Start-Sleep -Seconds 2
+Remove-Item -Path ""{tempRoot}"" -Recurse -Force -ErrorAction SilentlyContinue
+";
+            File.WriteAllText(scriptPath, script);
+
             Process.Start(new ProcessStartInfo
             {
-                FileName = setupPath,
-                Arguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS",
-                UseShellExecute = true
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
             });
             return true;
         }

@@ -487,7 +487,13 @@ public sealed class ParaExplorerView : UserControl
                 overviewBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 overviewBox.VerticalContentAlignment = VerticalAlignment.Top;
 
-                var ovField = UiKit.LabeledField("Overview & Purpose", overviewBox);
+                var (ovField, _) = MarkdownRenderer.CreateToggleableField(
+                    "Overview & Purpose",
+                    overviewBox,
+                    _host,
+                    item.FolderPath,
+                    startInPreview: !useDraft && !string.IsNullOrWhiteSpace(overviewBox.Text),
+                    previewMaxHeight: 180);
                 ovField.Margin = new Thickness(0, 0, 0, 10);
                 sp.Children.Add(ovField);
             }
@@ -509,7 +515,13 @@ public sealed class ParaExplorerView : UserControl
             outcomeBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             outcomeBox.VerticalContentAlignment = VerticalAlignment.Top;
 
-            var outField = UiKit.LabeledField(isArea ? "Standards & Focus" : "Outcome Vision (What Success Looks Like)", outcomeBox);
+            var (outField, _) = MarkdownRenderer.CreateToggleableField(
+                isArea ? "Standards & Focus" : "Outcome Vision (What Success Looks Like)",
+                outcomeBox,
+                _host,
+                item.FolderPath,
+                startInPreview: !useDraft && !string.IsNullOrWhiteSpace(outcomeBox.Text),
+                previewMaxHeight: 180);
             outField.Margin = new Thickness(0, 0, 0, 8);
             sp.Children.Add(outField);
 
@@ -527,7 +539,13 @@ public sealed class ParaExplorerView : UserControl
                 statusNotesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 statusNotesBox.VerticalContentAlignment = VerticalAlignment.Top;
 
-                var statusNotesField = UiKit.LabeledField("Status", statusNotesBox);
+                var (statusNotesField, _) = MarkdownRenderer.CreateToggleableField(
+                    "Status",
+                    statusNotesBox,
+                    _host,
+                    item.FolderPath,
+                    startInPreview: !useDraft && !string.IsNullOrWhiteSpace(statusNotesBox.Text),
+                    previewMaxHeight: 200);
                 statusNotesField.Margin = new Thickness(0, 2, 0, 8);
                 sp.Children.Add(statusNotesField);
             }
@@ -674,7 +692,13 @@ public sealed class ParaExplorerView : UserControl
             notesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             notesBox.VerticalContentAlignment = VerticalAlignment.Top;
 
-            var notesField = UiKit.LabeledField("Resource Notes", notesBox);
+            var (notesField, _) = MarkdownRenderer.CreateToggleableField(
+                "Resource Notes",
+                notesBox,
+                _host,
+                item.FolderPath,
+                startInPreview: !string.IsNullOrWhiteSpace(notesBox.Text),
+                previewMaxHeight: 420);
             notesField.Margin = new Thickness(0, 0, 0, 8);
             sp.Children.Add(notesField);
 
@@ -747,6 +771,74 @@ public sealed class ParaExplorerView : UserControl
             sp.Children.Add(mmWrap);
         }
 
+        var noteLinks = File.Exists(item.FilePath)
+            ? MarkdownParser.ExtractLinks(MarkdownParser.ExtractSectionText(File.ReadAllText(item.FilePath), "Notes & Links"))
+            : new List<LinkRef>();
+
+        var linkedLocalPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var nl in noteLinks)
+        {
+            if (!nl.Target.Contains("://", StringComparison.Ordinal))
+            {
+                try
+                {
+                    var full = Path.IsPathRooted(nl.Target)
+                        ? Path.GetFullPath(nl.Target)
+                        : Path.GetFullPath(Path.Combine(item.FolderPath, nl.Target));
+                    linkedLocalPaths.Add(full);
+                }
+                catch { /* ignore invalid paths */ }
+            }
+        }
+
+        // Dedicated NOTES section (for Projects & Areas)
+        if (item.Category is ParaCategory.Projects or ParaCategory.Areas)
+        {
+            var notesHeader = new DockPanel { Margin = new Thickness(0, 12, 0, 6) };
+            var addNoteBtn = UiKit.SecondaryButton("＋ Note", (_, _) => ShowMarkdownNoteDialog(item));
+            addNoteBtn.Padding = new Thickness(9, 3, 9, 3);
+            addNoteBtn.FontSize = 11.5;
+            addNoteBtn.ToolTip = "Add a titled Markdown note stored with this item";
+            DockPanel.SetDock(addNoteBtn, Dock.Right);
+            notesHeader.Children.Add(addNoteBtn);
+
+            var notesTitle = new TextBlock
+            {
+                Text = "NOTES",
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            notesTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            notesHeader.Children.Add(notesTitle);
+            sp.Children.Add(notesHeader);
+
+            var notesWrap = new WrapPanel();
+            foreach (var att in item.AttachmentPaths)
+            {
+                if (linkedLocalPaths.Contains(Path.GetFullPath(att))) continue;
+                var attPath = att;
+                if (attPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                    notesWrap.Children.Add(UiKit.SecondaryButton("📝 " + Path.GetFileNameWithoutExtension(attPath), (_, _) => ShowMarkdownNoteDialog(item, attPath, Path.GetFileNameWithoutExtension(attPath)), new Thickness(0, 0, 6, 6)));
+            }
+            foreach (var nl in noteLinks)
+            {
+                if (!nl.Target.Contains("://", StringComparison.Ordinal) && nl.Target.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                {
+                    var fullNotePath = Path.IsPathRooted(nl.Target)
+                        ? Path.GetFullPath(nl.Target)
+                        : Path.GetFullPath(Path.Combine(item.FolderPath, nl.Target));
+                    if (File.Exists(fullNotePath))
+                    {
+                        var label = nl.Label;
+                        notesWrap.Children.Add(UiKit.SecondaryButton("📝 " + label, (_, _) => ShowMarkdownNoteDialog(item, fullNotePath, label), new Thickness(0, 0, 6, 6)));
+                    }
+                }
+            }
+            if (notesWrap.Children.Count > 0)
+                sp.Children.Add(notesWrap);
+        }
+
         // Email / Link / File Attachments
         var linkTitle = new TextBlock { Text = "EMAILS, LINKS & ATTACHMENTS (drag & drop .msg / .eml / files here)", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 12, 0, 6) };
         linkTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
@@ -755,7 +847,6 @@ public sealed class ParaExplorerView : UserControl
         var linkRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
-        linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var lblBox = UiKit.StyledTextBox("Label (e.g. Budget Email)", 100);
@@ -778,61 +869,32 @@ public sealed class ParaExplorerView : UserControl
         });
         Grid.SetColumn(addLinkBtn, 2);
         linkRow.Children.Add(addLinkBtn);
-
-        var addNoteBtn = UiKit.SecondaryButton("＋ Note", (_, _) => ShowMarkdownNoteDialog(item), new Thickness(6, 0, 0, 0));
-        addNoteBtn.ToolTip = "Add a titled Markdown note stored with this item";
-        Grid.SetColumn(addNoteBtn, 3);
-        linkRow.Children.Add(addNoteBtn);
         sp.Children.Add(linkRow);
 
         var attachWrap = new WrapPanel();
-        var noteLinks = File.Exists(item.FilePath)
-            ? MarkdownParser.ExtractLinks(MarkdownParser.ExtractSectionText(File.ReadAllText(item.FilePath), "Notes & Links"))
-            : new List<LinkRef>();
-
-        var linkedLocalPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var nl in noteLinks)
-        {
-            if (!nl.Target.Contains("://", StringComparison.Ordinal))
-            {
-                try
-                {
-                    var full = Path.IsPathRooted(nl.Target)
-                        ? Path.GetFullPath(nl.Target)
-                        : Path.GetFullPath(Path.Combine(item.FolderPath, nl.Target));
-                    linkedLocalPaths.Add(full);
-                }
-                catch { /* ignore invalid paths */ }
-            }
-        }
-
         foreach (var att in item.AttachmentPaths)
         {
             if (linkedLocalPaths.Contains(Path.GetFullPath(att))) continue;
             var attPath = att;
-            if (attPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-                attachWrap.Children.Add(UiKit.SecondaryButton("📝 " + Path.GetFileNameWithoutExtension(attPath), (_, _) => ShowMarkdownNoteDialog(item, attPath, Path.GetFileNameWithoutExtension(attPath)), new Thickness(0, 0, 6, 6)));
-            else
-                attachWrap.Children.Add(UiKit.SecondaryButton("📎 " + Path.GetFileName(attPath), (_, _) => _host.OpenLink(attPath), new Thickness(0, 0, 6, 6)));
+            if (item.Category is ParaCategory.Projects or ParaCategory.Areas && attPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                continue;
+            attachWrap.Children.Add(UiKit.SecondaryButton("📎 " + Path.GetFileName(attPath), (_, _) => _host.OpenLink(attPath), new Thickness(0, 0, 6, 6)));
         }
 
         foreach (var nl in noteLinks)
         {
+            if (item.Category is ParaCategory.Projects or ParaCategory.Areas &&
+                !nl.Target.Contains("://", StringComparison.Ordinal) &&
+                nl.Target.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            {
+                var fullNotePath = Path.IsPathRooted(nl.Target)
+                    ? Path.GetFullPath(nl.Target)
+                    : Path.GetFullPath(Path.Combine(item.FolderPath, nl.Target));
+                if (File.Exists(fullNotePath)) continue;
+            }
             var icon = nl.Kind == LinkKind.Email ? "📧 " : nl.Kind == LinkKind.Note ? "📝 " : "🔗 ";
             var target = nl.Target;
-            var label = nl.Label;
-            if (!target.Contains("://", StringComparison.Ordinal) && target.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-            {
-                var fullNotePath = Path.IsPathRooted(target)
-                    ? Path.GetFullPath(target)
-                    : Path.GetFullPath(Path.Combine(item.FolderPath, target));
-                if (File.Exists(fullNotePath))
-                {
-                    attachWrap.Children.Add(UiKit.SecondaryButton("📝 " + label, (_, _) => ShowMarkdownNoteDialog(item, fullNotePath, label), new Thickness(0, 0, 6, 6)));
-                    continue;
-                }
-            }
-            attachWrap.Children.Add(UiKit.SecondaryButton(icon + label, (_, _) => _host.OpenLink(target, item.FolderPath), new Thickness(0, 0, 6, 6)));
+            attachWrap.Children.Add(UiKit.SecondaryButton(icon + nl.Label, (_, _) => _host.OpenLink(target, item.FolderPath), new Thickness(0, 0, 6, 6)));
         }
         sp.Children.Add(attachWrap);
 
@@ -864,7 +926,13 @@ public sealed class ParaExplorerView : UserControl
         if (!isNew && File.Exists(existingNotePath))
             bodyBox.Text = File.ReadAllText(existingNotePath);
 
-        var fBody = UiKit.LabeledField("Markdown Content", bodyBox);
+        var (fBody, _) = MarkdownRenderer.CreateToggleableField(
+            "Markdown Content",
+            bodyBox,
+            _host,
+            parentItem.FolderPath,
+            startInPreview: !isNew,
+            previewMaxHeight: 360);
         fBody.Margin = new Thickness(0, 0, 0, 14);
         sp.Children.Add(fBody);
 
