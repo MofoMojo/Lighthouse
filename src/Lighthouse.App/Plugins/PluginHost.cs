@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
+using Lighthouse.Core.Markdown;
 using Lighthouse.Core.Plugins;
 using Lighthouse.Core.Vault;
 
@@ -128,6 +129,10 @@ public sealed class PluginHost : IPluginHost
 
     public void OpenLink(string target, string? baseFolder = null)
     {
+        if (string.IsNullOrWhiteSpace(target)) return;
+
+        // Unwrap accidental [Label](url) or <url> strings so previously saved links still open cleanly
+        (_, target) = MarkdownParser.NormalizeLinkInput(target);
         if (string.IsNullOrWhiteSpace(target)) return;
 
         // Web, Outlook URI, mailto

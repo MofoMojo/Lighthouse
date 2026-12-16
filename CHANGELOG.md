@@ -4,9 +4,22 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.10] — 2026-12-16
+
+### Added
+- **App Launcher Plugin (`Lighthouse.Plugin.Launcher`)**: Added a Markdown-backed quick-launch board (`_launcher/**/_apps.md`) supporting local applications (`.exe`, `.bat`, `.ps1`), Windows shortcuts (`.lnk`, automatically resolving target, arguments, working directory, and native Windows icons), internet shortcuts (`.url`), folders, and URLs — with Explorer/browser drag-and-drop, manual **Browse…** / URL entry, group capsules, Grid/List views, search, and `ThemedOverflowMenu` controls.
+
+### Changed
+- **PARA Project `Status` Label**: Renamed the **Status Updates** field label on PARA Project detail cards to **Status**.
+
+### Fixed
+- **PARA Detail Drafts Reset by OneDrive Sync**: In-progress edits on PARA Project/Area detail cards (such as selecting **Parent Area** right after creating a project) are now preserved across background `FileSystemWatcher` / OneDrive sync refreshes until you click **💾 Save Details** or switch items.
+- **Markdown-Formatted Links Failing to Open (`[Label](url)`)**: Pasting rich hyperlinks (e.g. from Teams/Outlook/Edge) into URL fields now unwraps `[Label](url)` into a clean URL and auto-fills the label when blank (`MarkdownParser.NormalizeLinkInput`), and `PluginHost.OpenLink` unwraps any previously saved `[Label](url)` targets before launching.
+
 ## [0.1.9] — 2026-12-16
 
 ### Added
+- **Old Release Cleanup Script (`cleanup-releases.ps1`)**: Added a standalone PowerShell script to prune old local `dist\` artifacts and old GitHub Releases/tags while keeping the latest N versions (`-Keep`, `-LocalOnly`, `-GitHubOnly`, `-KeepTags`, `-WhatIf`).
 - **Task Percent Complete (`pct:<0-100>`)**: Added `PercentComplete` to GTD tasks (`pct:60` / `pct:60%` / `progress:60` in Markdown), a color-coded **`📊 60%`** badge on task cards, and an editable **Progress %** selector (`0%–100%` or custom value) in the **Edit Task (`✎`)** dialog.
 - **PARA Project `Overview & Purpose` & `Status Updates` Sections**: Added **Overview & Purpose** (`## Overview & Purpose` in `_project.md`) above **Outcome Vision (What Success Looks Like)** and **Status Updates** (`## Status Updates`) below it on PARA Project detail cards, with **💾 Save Details** aligned to the right.
 

@@ -16,6 +16,16 @@ public sealed class ParaExplorerView : UserControl
     private ParaItem? _selected;
     private bool _editRawMarkdown;
 
+    // Preserves in-progress detail edits across background FileSystemWatcher/OneDrive refreshes
+    private string? _draftItemPath;
+    private bool _isDetailDirty;
+    private DateOnly? _draftDue;
+    private string? _draftArea;
+    private string? _draftStatus;
+    private string? _draftOverview;
+    private string? _draftOutcome;
+    private string? _draftStatusNotes;
+
     private readonly StackPanel _tabsPanel;
     private readonly TextBox _newTitleBox;
     private readonly DatePicker _newDuePicker;
@@ -111,6 +121,7 @@ public sealed class ParaExplorerView : UserControl
         {
             _activeCategory = match.Category;
             _selected = match;
+            _isDetailDirty = false;
             Render(snap);
         }
     }
@@ -134,6 +145,7 @@ public sealed class ParaExplorerView : UserControl
         };
 
         _selected = created;
+        _isDetailDirty = false;
         _newTitleBox.Clear();
         _newDuePicker.SelectedDate = null;
         Render(_host.Vault.CurrentSnapshot);
@@ -169,8 +181,8 @@ public sealed class ParaExplorerView : UserControl
         {
             var text = $"{label} ({count})";
             var btn = cat == _activeCategory
-                ? UiKit.PrimaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; Render(snap); }, new Thickness(0, 0, 8, 0))
-                : UiKit.SecondaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; Render(snap); }, new Thickness(0, 0, 8, 0));
+                ? UiKit.PrimaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; _isDetailDirty = false; Render(snap); }, new Thickness(0, 0, 8, 0))
+                : UiKit.SecondaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; _isDetailDirty = false; Render(snap); }, new Thickness(0, 0, 8, 0));
             _tabsPanel.Children.Add(btn);
         }
 
@@ -236,6 +248,7 @@ public sealed class ParaExplorerView : UserControl
                 {
                     _selected = item;
                     _editRawMarkdown = false;
+                    _isDetailDirty = false;
                     Render(snap);
                 };
                 _cardsPanel.Children.Add(card);
@@ -398,6 +411,8 @@ public sealed class ParaExplorerView : UserControl
         // Inline Visual Editor for Metadata + Outcome/Focus/Notes (no raw Markdown needed!)
         if (isProject || isArea)
         {
+            var useDraft = _isDetailDirty && string.Equals(_draftItemPath, item.FilePath, StringComparison.OrdinalIgnoreCase);
+
             DatePicker? duePicker = null;
             ComboBox? areaCombo = null;
             ComboBox? statusCombo = null;
@@ -411,10 +426,11 @@ public sealed class ParaExplorerView : UserControl
                 metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
                 metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+                var initDue = useDraft ? _draftDue : item.DueDate;
                 var dueDock = new DockPanel();
                 duePicker = new DatePicker
                 {
-                    SelectedDate = item.DueDate?.ToDateTime(TimeOnly.MinValue),
+                    SelectedDate = initDue?.ToDateTime(TimeOnly.MinValue),
                     VerticalContentAlignment = VerticalAlignment.Center
                 };
                 var clearDue = UiKit.SecondaryButton("✕", (_, _) => duePicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
@@ -427,6 +443,7 @@ public sealed class ParaExplorerView : UserControl
                 Grid.SetColumn(dueField, 0);
                 metaGrid.Children.Add(dueField);
 
+                var initArea = useDraft ? _draftArea : item.AreaSlug;
                 areaCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
                 areaCombo.Items.Add(new ComboBoxItem { Content = "(No Area)", Tag = "" });
                 areaCombo.SelectedIndex = 0;
@@ -434,18 +451,19 @@ public sealed class ParaExplorerView : UserControl
                 {
                     var cbi = new ComboBoxItem { Content = a.Title, Tag = a.Slug };
                     areaCombo.Items.Add(cbi);
-                    if (string.Equals(a.Slug, item.AreaSlug, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(a.Slug, initArea, StringComparison.OrdinalIgnoreCase))
                         areaCombo.SelectedItem = cbi;
                 }
                 var areaField = UiKit.LabeledField("Parent Area", areaCombo);
                 Grid.SetColumn(areaField, 2);
                 metaGrid.Children.Add(areaField);
 
+                var initStatus = useDraft ? _draftStatus : item.Status;
                 statusCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
                 foreach (var st in new[] { "active", "on-hold", "completed" })
                     statusCombo.Items.Add(st);
                 statusCombo.SelectedItem = new[] { "active", "on-hold", "completed" }
-                    .FirstOrDefault(s => s.Equals(item.Status, StringComparison.OrdinalIgnoreCase)) ?? "active";
+                    .FirstOrDefault(s => s.Equals(initStatus, StringComparison.OrdinalIgnoreCase)) ?? "active";
                 var statusField = UiKit.LabeledField("Status", statusCombo);
                 Grid.SetColumn(statusField, 4);
                 metaGrid.Children.Add(statusField);
@@ -459,7 +477,7 @@ public sealed class ParaExplorerView : UserControl
                 overviewBox = UiKit.StyledTextBox(
                     "Describe the background, need, or goal for this project...",
                     220);
-                overviewBox.Text = item.Overview ?? string.Empty;
+                overviewBox.Text = useDraft ? (_draftOverview ?? string.Empty) : (item.Overview ?? string.Empty);
                 overviewBox.AcceptsReturn = true;
                 overviewBox.TextWrapping = TextWrapping.Wrap;
                 overviewBox.MinHeight = 64;
@@ -481,7 +499,7 @@ public sealed class ParaExplorerView : UserControl
                     ? "What ongoing standard do you want to maintain in this area?"
                     : "How will you know this project is finished and ready to archive? (1–2 sentences)...",
                 220);
-            outcomeBox.Text = cleanOutcome;
+            outcomeBox.Text = useDraft ? (_draftOutcome ?? string.Empty) : cleanOutcome;
             outcomeBox.AcceptsReturn = true;
             outcomeBox.TextWrapping = TextWrapping.Wrap;
             outcomeBox.MinHeight = 64;
@@ -499,7 +517,7 @@ public sealed class ParaExplorerView : UserControl
                 statusNotesBox = UiKit.StyledTextBox(
                     "Log current progress, blockers, or dated status updates...",
                     220);
-                statusNotesBox.Text = item.StatusNotes ?? string.Empty;
+                statusNotesBox.Text = useDraft ? (_draftStatusNotes ?? string.Empty) : (item.StatusNotes ?? string.Empty);
                 statusNotesBox.AcceptsReturn = true;
                 statusNotesBox.TextWrapping = TextWrapping.Wrap;
                 statusNotesBox.MinHeight = 64;
@@ -507,14 +525,36 @@ public sealed class ParaExplorerView : UserControl
                 statusNotesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 statusNotesBox.VerticalContentAlignment = VerticalAlignment.Top;
 
-                var statusNotesField = UiKit.LabeledField("Status Updates", statusNotesBox);
+                var statusNotesField = UiKit.LabeledField("Status", statusNotesBox);
                 statusNotesField.Margin = new Thickness(0, 2, 0, 8);
                 sp.Children.Add(statusNotesField);
             }
 
+            void CaptureDraft()
+            {
+                _draftItemPath = item.FilePath;
+                _isDetailDirty = true;
+                _draftDue = duePicker?.SelectedDate.HasValue == true
+                    ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
+                    : null;
+                _draftArea = (areaCombo?.SelectedItem as ComboBoxItem)?.Tag as string;
+                _draftStatus = statusCombo?.SelectedItem?.ToString();
+                _draftOverview = overviewBox?.Text;
+                _draftOutcome = outcomeBox.Text;
+                _draftStatusNotes = statusNotesBox?.Text;
+            }
+
+            if (duePicker != null) duePicker.SelectedDateChanged += (_, _) => CaptureDraft();
+            if (areaCombo != null) areaCombo.SelectionChanged += (_, _) => CaptureDraft();
+            if (statusCombo != null) statusCombo.SelectionChanged += (_, _) => CaptureDraft();
+            if (overviewBox != null) overviewBox.TextChanged += (_, _) => CaptureDraft();
+            outcomeBox.TextChanged += (_, _) => CaptureDraft();
+            if (statusNotesBox != null) statusNotesBox.TextChanged += (_, _) => CaptureDraft();
+
             var saveRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 14) };
             saveRow.Children.Add(UiKit.PrimaryButton("💾 Save Details", (_, _) =>
             {
+                _isDetailDirty = false;
                 DateOnly? nextDue = duePicker?.SelectedDate.HasValue == true
                     ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
                     : null;
@@ -684,9 +724,8 @@ public sealed class ParaExplorerView : UserControl
 
         var addLinkBtn = UiKit.SecondaryButton("＋ Link", (_, _) =>
         {
-            var target = urlBox.Text.Trim();
+            var (label, target) = MarkdownParser.NormalizeLinkInput(urlBox.Text, lblBox.Text);
             if (string.IsNullOrWhiteSpace(target)) return;
-            var label = string.IsNullOrWhiteSpace(lblBox.Text) ? target : lblBox.Text.Trim();
             _host.Vault.AppendNoteLink(item.FilePath, new LinkRef { Label = label, Target = target, Kind = MarkdownParser.ClassifyLink(target) });
             lblBox.Clear();
             urlBox.Clear();

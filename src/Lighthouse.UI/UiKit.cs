@@ -537,8 +537,7 @@ public static class UiKit
                 .Where(r => !string.IsNullOrWhiteSpace(r.UrlBox.Text))
                 .Select(r =>
                 {
-                    var target = r.UrlBox.Text.Trim();
-                    var label = string.IsNullOrWhiteSpace(r.LabelBox.Text) ? target : r.LabelBox.Text.Trim();
+                    var (label, target) = MarkdownParser.NormalizeLinkInput(r.UrlBox.Text, r.LabelBox.Text);
                     return new LinkRef
                     {
                         Label = label,

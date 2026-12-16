@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\src\Lighthouse.Core\Lighthouse.Core.csproj" />
     <ProjectReference Include="..\..\src\Plugins\lighthouse.plugin.MindMapper\lighthouse.plugin.MindMapper.csproj" />
     <ProjectReference Include="..\..\src\Plugins\Lighthouse.Plugin.Bookmarks\Lighthouse.Plugin.Bookmarks.csproj" />
+    <ProjectReference Include="..\..\src\Plugins\Lighthouse.Plugin.Launcher\Lighthouse.Plugin.Launcher.csproj" />
   </ItemGroup>
 
   <ItemGroup>

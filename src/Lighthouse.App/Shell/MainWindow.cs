@@ -18,6 +18,7 @@ using Lighthouse.Plugin.Gtd;
 using Lighthouse.Plugin.Para;
 using lighthouse.plugin.MindMapper;
 using Lighthouse.Plugin.Bookmarks;
+using Lighthouse.Plugin.Launcher;
 using Lighthouse.Plugin.Themes;
 using Lighthouse.UI;
 using Microsoft.Win32;
@@ -138,6 +139,7 @@ public sealed class MainWindow : Window
         _host.LoadPlugin(new ParaPlugin());
         _host.LoadPlugin(new MindMapperPlugin());
         _host.LoadPlugin(new BookmarksPlugin());
+        _host.LoadPlugin(new LauncherPlugin());
         _host.LoadPlugin(new ThemePlugin());
         _host.LoadExternalPlugins();
 

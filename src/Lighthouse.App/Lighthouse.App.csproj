@@ -8,7 +8,7 @@
     <ApplicationIcon>Assets\Lighthouse.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.1.9</Version>
+    <Version>0.1.10</Version>
     <Product>Lighthouse</Product>
     <Description>Local-first Plugin-Driven GTD + PARA + MindMapping Command Center</Description>
   </PropertyGroup>
@@ -20,6 +20,7 @@
     <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Para\Lighthouse.Plugin.Para.csproj" />
     <ProjectReference Include="..\Plugins\lighthouse.plugin.MindMapper\lighthouse.plugin.MindMapper.csproj" />
     <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Bookmarks\Lighthouse.Plugin.Bookmarks.csproj" />
+    <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Launcher\Lighthouse.Plugin.Launcher.csproj" />
     <ProjectReference Include="..\Plugins\Lighthouse.Plugin.Themes\Lighthouse.Plugin.Themes.csproj" />
   </ItemGroup>
 

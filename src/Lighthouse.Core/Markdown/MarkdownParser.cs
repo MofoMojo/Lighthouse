@@ -417,6 +417,25 @@ public static partial class MarkdownParser
         return links;
     }
 
+    public static (string Label, string Target) NormalizeLinkInput(string rawTarget, string? rawLabel = null)
+    {
+        var t = (rawTarget ?? string.Empty).Trim();
+        var m = Regex.Match(t, @"^\[([^\]]+)\]\(([^)]+)\)$");
+        if (m.Success)
+        {
+            var mdLabel = m.Groups[1].Value.Trim();
+            var mdTarget = m.Groups[2].Value.Trim();
+            var finalLabel = string.IsNullOrWhiteSpace(rawLabel) ? mdLabel : rawLabel.Trim();
+            return (string.IsNullOrWhiteSpace(finalLabel) ? mdTarget : finalLabel, mdTarget);
+        }
+
+        if (t.StartsWith('<') && t.EndsWith('>') && t.Length > 2)
+            t = t[1..^1].Trim();
+
+        var lbl = string.IsNullOrWhiteSpace(rawLabel) ? t : rawLabel.Trim();
+        return (lbl, t);
+    }
+
     public static LinkKind ClassifyLink(string target)
     {
         var lower = target.ToLowerInvariant();

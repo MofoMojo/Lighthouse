@@ -5,6 +5,7 @@ using Lighthouse.Core.Plugins;
 using Lighthouse.Core.Themes;
 using Lighthouse.Core.Vault;
 using Lighthouse.Plugin.Bookmarks;
+using Lighthouse.Plugin.Launcher;
 
 namespace Lighthouse.Tests;
 
@@ -303,6 +304,61 @@ public sealed class CoreTests : IDisposable
         var clamped = MarkdownParser.ParseTasks("test.md", "- [ ] Finalize deck progress:140", GtdListKind.NextAction).Single();
         Assert.Equal(100, clamped.PercentComplete);
         Assert.Equal("- [ ] Finalize deck pct:100", MarkdownParser.FormatTaskLine(clamped));
+    }
+
+    [Fact]
+    public void NormalizeLinkInput_UnwrapsMarkdownLinksAndAngleBrackets()
+    {
+        var (lbl1, url1) = MarkdownParser.NormalizeLinkInput("[Copilot Rebook](https://teams.microsoft.com/l/chat/123)", "");
+        Assert.Equal("Copilot Rebook", lbl1);
+        Assert.Equal("https://teams.microsoft.com/l/chat/123", url1);
+
+        var (lbl2, url2) = MarkdownParser.NormalizeLinkInput("<https://example.com>", "My Label");
+        Assert.Equal("My Label", lbl2);
+        Assert.Equal("https://example.com", url2);
+    }
+
+    [Fact]
+    public void LauncherStore_CreatesParsesMovesAndDeletesAppsAndGroups()
+    {
+        var vaultRoot = Path.Combine(_tempRoot, "LauncherVault");
+        var rootDir = LauncherStore.GetLauncherRoot(vaultRoot);
+        var devDir = LauncherStore.EnsureGroupFolder(rootDir, "Dev Tools");
+
+        LauncherStore.AddItem(devDir, new LauncherItem
+        {
+            Name = "VS Code",
+            Target = @"C:\Apps\Code.exe",
+            Arguments = "--new-window",
+            WorkingDirectory = @"I:\Repos",
+            Description = "Editor"
+        });
+        LauncherStore.AddItem(rootDir, new LauncherItem
+        {
+            Name = "GitHub",
+            Target = "https://github.com"
+        });
+
+        var tree = LauncherStore.LoadTree(vaultRoot);
+        Assert.Equal(2, tree.TotalItemCount);
+        var dev = Assert.Single(tree.Subgroups);
+        Assert.Equal("Dev Tools", dev.Name);
+        var code = Assert.Single(dev.Items);
+        Assert.Equal("VS Code", code.Name);
+        Assert.Equal(@"C:\Apps\Code.exe", code.Target);
+        Assert.Equal("--new-window", code.Arguments);
+        Assert.Equal(@"I:\Repos", code.WorkingDirectory);
+        Assert.Equal("Editor", code.Description);
+
+        // Move item to root & delete group
+        LauncherStore.MoveItem(code, rootDir);
+        var afterMove = LauncherStore.LoadTree(vaultRoot);
+        Assert.Equal(2, afterMove.Items.Count);
+        Assert.Empty(afterMove.Subgroups[0].Items);
+
+        LauncherStore.DeleteGroup(devDir);
+        var afterDelete = LauncherStore.LoadTree(vaultRoot);
+        Assert.Empty(afterDelete.Subgroups);
     }
 
     [Fact]
