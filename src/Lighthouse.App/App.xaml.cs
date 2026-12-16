@@ -1,7 +1,10 @@
 using System.Windows;
 using System.Windows.Media;
+using Lighthouse.App.Plugins;
 using Lighthouse.App.Shell;
+using Lighthouse.Core.Plugins;
 using Lighthouse.Core.Themes;
+using Lighthouse.Core.Vault;
 
 namespace Lighthouse.App;
 
@@ -52,7 +55,17 @@ public partial class App : Application
         {
             args.Handled = true;
         };
-        var window = new MainWindow();
+        ApplyTheme(new AppTheme());
+        var events = new VaultEventBus();
+        var vault = new VaultService(events);
+        if (!vault.InitializeWithLockCheck(locked => Shell.MainWindow.ShowWorkspaceLockedDialog(vault, locked)))
+        {
+            vault.Dispose();
+            Shutdown();
+            return;
+        }
+
+        var window = new MainWindow(vault, events);
         MainWindow = window;
         window.Show();
     }

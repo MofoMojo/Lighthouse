@@ -28,7 +28,7 @@ namespace Lighthouse.App.Shell;
 
 public sealed class MainWindow : Window
 {
-    private readonly VaultEventBus _events = new();
+    private readonly VaultEventBus _events;
     private readonly VaultService _vault;
     private readonly PluginHost _host;
     private readonly ThemeServiceHost _themeService;
@@ -48,8 +48,10 @@ public sealed class MainWindow : Window
 
     private string _activeViewId = "gtd.inbox";
 
-    public MainWindow()
+    public MainWindow(VaultService vault, VaultEventBus events)
     {
+        _events = events;
+        _vault = vault;
         Title = "Lighthouse — GTD · PARA · MindMapper";
         Width = 1320;
         Height = 840;
@@ -70,11 +72,9 @@ public sealed class MainWindow : Window
             UseAeroCaptionButtons = false
         });
 
-        _vault = new VaultService(_events);
         _host = new PluginHost(_vault, _events);
 
-        // Initialize Vaults & Theme Service
-        _vault.Initialize();
+        // Initialize Theme Service
         _themeService = new ThemeServiceHost(_vault);
         _host.RegisterService<IThemeService>(_themeService);
         _themeService.ApplyTheme(_themeService.ActiveTheme, persist: false);
@@ -555,8 +555,19 @@ public sealed class MainWindow : Window
         foreach (var v in _vault.Settings.Vaults)
         {
             var isCurrent = v.Id == _vault.ActiveVault.Id;
+            var isLocked = !isCurrent && _vault.IsVaultLockedByAnotherInstance(v.RootPath);
             var vid = v.Id;
-            AddMenuItem(isCurrent ? $"✓  {v.Name}" : $"     {v.Name}", () => _vault.SwitchVault(vid), bold: isCurrent);
+            var vName = v.Name;
+            var label = isCurrent
+                ? $"✓  {v.Name}"
+                : isLocked
+                    ? $"🔒  {v.Name} (In Use)"
+                    : $"     {v.Name}";
+            AddMenuItem(label, () =>
+            {
+                if (isLocked || !_vault.TrySwitchVault(vid))
+                    ShowToast($"Workspace \"{vName}\" is already open in another Lighthouse window.");
+            }, bold: isCurrent);
         }
         AddMenuItem("✎  Rename Active Vault…", RenameActiveVault);
         AddMenuItem("＋  Add / Open Vault Folder…", AddNewVault);
@@ -607,6 +618,119 @@ public sealed class MainWindow : Window
             Child = border
         };
         popup.IsOpen = true;
+    }
+
+    internal static VaultEntry? ShowWorkspaceLockedDialog(VaultService vault, VaultEntry lockedVault)
+    {
+        VaultEntry? chosen = null;
+        Window? dlg = null;
+        var sp = new StackPanel();
+
+        var msg = new TextBlock
+        {
+            Text = $"The workspace \"{lockedVault.Name}\" is already open in another Lighthouse window:\n{lockedVault.RootPath}\n\nTwo instances of Lighthouse cannot share the same workspace simultaneously. Choose an inactive workspace, create a new one, or exit.",
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 14)
+        };
+        msg.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        sp.Children.Add(msg);
+
+        var otherVaults = vault.Settings.Vaults
+            .Where(v => !v.Id.Equals(lockedVault.Id, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (otherVaults.Count > 0)
+        {
+            var lbl = new TextBlock
+            {
+                Text = "OTHER CONFIGURED WORKSPACES",
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            lbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp.Children.Add(lbl);
+
+            foreach (var v in otherVaults)
+            {
+                var inUse = vault.IsVaultLockedByAnotherInstance(v.RootPath);
+                var rowContent = new StackPanel();
+                var titleTb = new TextBlock
+                {
+                    Text = inUse ? $"🔒  {v.Name} (In Use)" : $"📁  {v.Name}",
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold
+                };
+                titleTb.SetResourceReference(TextBlock.ForegroundProperty, inUse ? "TextMutedBrush" : "TextPrimaryBrush");
+                var pathTb = new TextBlock
+                {
+                    Text = v.RootPath,
+                    FontSize = 11,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                pathTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+                rowContent.Children.Add(titleTb);
+                rowContent.Children.Add(pathTb);
+
+                var capVault = v;
+                var vBtn = new Button
+                {
+                    Content = rowContent,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Padding = new Thickness(12, 8, 12, 8),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    BorderThickness = new Thickness(1),
+                    IsEnabled = !inUse,
+                    Opacity = inUse ? 0.5 : 1.0,
+                    Cursor = inUse ? Cursors.Arrow : Cursors.Hand
+                };
+                vBtn.SetResourceReference(Control.BackgroundProperty, "SubtleBrush");
+                vBtn.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+                vBtn.Click += (_, _) =>
+                {
+                    chosen = capVault;
+                    dlg?.Close();
+                };
+                sp.Children.Add(vBtn);
+            }
+        }
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        btnRow.Children.Add(UiKit.SecondaryButton("Exit", (_, _) =>
+        {
+            chosen = null;
+            dlg?.Close();
+        }, new Thickness(0, 0, 8, 0)));
+
+        btnRow.Children.Add(UiKit.PrimaryButton("＋ Create New Workspace…", (_, _) =>
+        {
+            var folderDlg = new OpenFolderDialog { Title = "Choose folder for new Lighthouse workspace" };
+            if (folderDlg.ShowDialog() != true) return;
+            if (vault.IsVaultLockedByAnotherInstance(folderDlg.FolderName))
+            {
+                ThemedDialog.Confirm(dlg, "Workspace In Use", "That folder is already open in another Lighthouse window.", confirmLabel: "OK");
+                return;
+            }
+            var defaultName = System.IO.Path.GetFileName(folderDlg.FolderName.TrimEnd('\\', '/'));
+            if (string.IsNullOrWhiteSpace(defaultName)) defaultName = "Workspace";
+            var name = ThemedDialog.Prompt(
+                dlg,
+                "New Workspace Name",
+                "Display name for this workspace",
+                initialValue: defaultName,
+                placeholder: "e.g. Personal, Client, Sandbox...",
+                confirmLabel: "Create & Open");
+            if (string.IsNullOrWhiteSpace(name)) return;
+
+            chosen = vault.AddVault(name, folderDlg.FolderName);
+            dlg?.Close();
+        }));
+        sp.Children.Add(btnRow);
+
+        dlg = ThemedDialog.CreateModal(null, "Workspace Already Open", sp, width: 500);
+        dlg.ShowDialog();
+        return chosen;
     }
 
     private void RenameActiveVault()
@@ -667,6 +791,11 @@ public sealed class MainWindow : Window
     {
         var dlg = new OpenFolderDialog { Title = "Select or Create a Folder for the New Markdown Vault" };
         if (dlg.ShowDialog(this) != true) return;
+        if (_vault.IsVaultLockedByAnotherInstance(dlg.FolderName))
+        {
+            ShowToast("That workspace is already open in another Lighthouse window.");
+            return;
+        }
         var name = System.IO.Path.GetFileName(dlg.FolderName.TrimEnd('\\', '/'));
         if (string.IsNullOrWhiteSpace(name)) name = "Vault";
         _vault.AddVault(name, dlg.FolderName);

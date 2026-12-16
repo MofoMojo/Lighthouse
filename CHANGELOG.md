@@ -7,10 +7,12 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [0.1.10] — 2026-12-16
 
 ### Added
+- **Single-Instance Workspace Lock (`VaultService` + Startup Dialog)**: Prevents two copies of Lighthouse from opening the same workspace simultaneously via a per-vault `Mutex`. If a workspace is already open in another window, a themed dialog lets you select an inactive workspace, create a new workspace, or exit (and the `☰` vault switcher marks active external workspaces as `🔒 (In Use)`).
 - **In-App Update Checker & One-Click Upgrader (`GitHubReleaseUpdater`)**: Silently checks GitHub Releases on startup (and on-demand via **`☰` → `🔄 Check for Updates…`** or Command Palette), displays a toast with an **`⬆ Upgrade`** button and release notes dialog, and automatically downloads and launches either the silent Inno Setup upgrade (`Setup.exe`) or the Portable/Slim `.zip` swapper.
 - **App Launcher Plugin (`Lighthouse.Plugin.Launcher`)**: Added a Markdown-backed quick-launch board (`_launcher/**/_apps.md`) supporting local applications (`.exe`, `.bat`, `.ps1`), Windows shortcuts (`.lnk`, automatically resolving target, arguments, working directory, and native Windows icons), internet shortcuts (`.url`), folders, and URLs — with Explorer/browser drag-and-drop, manual **Browse…** / URL entry, group capsules, Grid/List views, search, and `ThemedOverflowMenu` controls.
 
 ### Changed
+- **Dirty-Aware `Save Details` Button in PARA**: **💾 Save Details** on Project/Area detail cards is now dimmed (`0.42` opacity, disabled) whenever all fields match the saved file, lighting up only when there are unsaved changes.
 - **PARA Project `Status` Label**: Renamed the **Status Updates** field label on PARA Project detail cards to **Status**.
 
 ### Fixed

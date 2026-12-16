@@ -530,10 +530,50 @@ public sealed class ParaExplorerView : UserControl
                 sp.Children.Add(statusNotesField);
             }
 
+            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 14) };
+            Button? saveBtn = null;
+
+            bool HasDetailChanges()
+            {
+                var curOutcome = outcomeBox.Text.Trim();
+                if (!string.Equals(curOutcome, cleanOutcome.Trim(), StringComparison.Ordinal))
+                    return true;
+                if (!isProject) return false;
+
+                var curDue = duePicker?.SelectedDate.HasValue == true
+                    ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
+                    : (DateOnly?)null;
+                if (curDue != item.DueDate) return true;
+
+                var curArea = ((areaCombo?.SelectedItem as ComboBoxItem)?.Tag as string) ?? string.Empty;
+                if (!string.Equals(curArea, item.AreaSlug ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return true;
+
+                var curStatus = statusCombo?.SelectedItem?.ToString() ?? "active";
+                var origStatus = string.IsNullOrWhiteSpace(item.Status) ? "active" : item.Status;
+                if (!string.Equals(curStatus, origStatus, StringComparison.OrdinalIgnoreCase)) return true;
+
+                var curOverview = (overviewBox?.Text ?? string.Empty).Trim();
+                if (!string.Equals(curOverview, (item.Overview ?? string.Empty).Trim(), StringComparison.Ordinal)) return true;
+
+                var curStatusNotes = (statusNotesBox?.Text ?? string.Empty).Trim();
+                if (!string.Equals(curStatusNotes, (item.StatusNotes ?? string.Empty).Trim(), StringComparison.Ordinal)) return true;
+
+                return false;
+            }
+
+            void RefreshSaveButtonState()
+            {
+                if (saveBtn == null) return;
+                var changed = HasDetailChanges();
+                saveBtn.IsEnabled = changed;
+                saveBtn.Opacity = changed ? 1.0 : 0.42;
+                saveBtn.ToolTip = changed ? "Save unsaved changes" : "All details are up-to-date";
+            }
+
             void CaptureDraft()
             {
                 _draftItemPath = item.FilePath;
-                _isDetailDirty = true;
+                _isDetailDirty = HasDetailChanges();
                 _draftDue = duePicker?.SelectedDate.HasValue == true
                     ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
                     : null;
@@ -542,6 +582,7 @@ public sealed class ParaExplorerView : UserControl
                 _draftOverview = overviewBox?.Text;
                 _draftOutcome = outcomeBox.Text;
                 _draftStatusNotes = statusNotesBox?.Text;
+                RefreshSaveButtonState();
             }
 
             if (duePicker != null) duePicker.SelectedDateChanged += (_, _) => CaptureDraft();
@@ -551,8 +592,7 @@ public sealed class ParaExplorerView : UserControl
             outcomeBox.TextChanged += (_, _) => CaptureDraft();
             if (statusNotesBox != null) statusNotesBox.TextChanged += (_, _) => CaptureDraft();
 
-            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 14) };
-            saveRow.Children.Add(UiKit.PrimaryButton("💾 Save Details", (_, _) =>
+            saveBtn = UiKit.PrimaryButton("💾 Save Details", (_, _) =>
             {
                 _isDetailDirty = false;
                 DateOnly? nextDue = duePicker?.SelectedDate.HasValue == true
@@ -569,7 +609,9 @@ public sealed class ParaExplorerView : UserControl
                     newOutcomeOrFocus: outcomeBox.Text,
                     newOverview: isProject ? overviewBox?.Text : null,
                     newStatusNotes: isProject ? statusNotesBox?.Text : null);
-            }));
+            });
+            RefreshSaveButtonState();
+            saveRow.Children.Add(saveBtn);
             sp.Children.Add(saveRow);
 
             // Hierarchy drill-down: when viewing an Area, list its active Projects right on the card!

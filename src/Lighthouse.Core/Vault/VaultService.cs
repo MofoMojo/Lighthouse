@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Lighthouse.Core.Markdown;
 using Lighthouse.Core.Models;
@@ -22,6 +24,8 @@ public sealed class VaultService : IDisposable
     private FileSystemWatcher? _watcher;
     private Timer? _debounceTimer;
     private bool _suppressWatcher;
+    private Mutex? _activeVaultMutex;
+    private string? _lockedVaultPath;
 
     private sealed class VaultUndoEntry
     {
@@ -48,7 +52,9 @@ public sealed class VaultService : IDisposable
             "settings.json");
     }
 
-    public void Initialize()
+    public void Initialize() => InitializeWithLockCheck(null);
+
+    public bool InitializeWithLockCheck(Func<VaultEntry, VaultEntry?>? onVaultLocked)
     {
         LoadSettings();
         if (Settings.Vaults.Count == 0)
@@ -72,7 +78,13 @@ public sealed class VaultService : IDisposable
         }
 
         var active = Settings.Vaults.FirstOrDefault(v => v.Id == Settings.ActiveVaultId) ?? Settings.Vaults[0];
-        SwitchVault(active.Id);
+        if (!TrySwitchVault(active.Id))
+        {
+            var replacement = onVaultLocked?.Invoke(active);
+            if (replacement == null) return false;
+            if (!TrySwitchVault(replacement.Id)) return false;
+        }
+        return true;
     }
 
     public VaultEntry AddVault(string name, string rootPath, string accentHex = "#4F46E5")
@@ -90,10 +102,15 @@ public sealed class VaultService : IDisposable
         return entry;
     }
 
-    public void SwitchVault(string vaultId)
+    public void SwitchVault(string vaultId) => TrySwitchVault(vaultId);
+
+    public bool TrySwitchVault(string vaultId)
     {
         var target = Settings.Vaults.FirstOrDefault(v => v.Id == vaultId);
-        if (target == null) return;
+        if (target == null) return false;
+
+        if (!TryAcquireVaultLock(target.RootPath))
+            return false;
 
         _undoStack.Clear();
         ActiveVault = target;
@@ -104,6 +121,86 @@ public sealed class VaultService : IDisposable
         StartWatcher(target.RootPath);
         RefreshIndex();
         _eventBus.PublishActiveVaultSwitched(target);
+        return true;
+    }
+
+    private static string NormalizeVaultPath(string rootPath) =>
+        Path.GetFullPath(rootPath.Trim()).TrimEnd('\\', '/').ToLowerInvariant();
+
+    private static string GetVaultMutexName(string rootPath)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeVaultPath(rootPath)));
+        return "Local\\Lighthouse.Vault." + Convert.ToHexString(bytes)[..16];
+    }
+
+    public bool IsVaultLockedByAnotherInstance(string rootPath)
+    {
+        if (string.IsNullOrWhiteSpace(rootPath)) return false;
+        var norm = NormalizeVaultPath(rootPath);
+        if (_lockedVaultPath != null && string.Equals(norm, _lockedVaultPath, StringComparison.Ordinal))
+            return false;
+
+        try
+        {
+            using var probe = new Mutex(false, GetVaultMutexName(rootPath));
+            bool acquired;
+            try { acquired = probe.WaitOne(0, false); }
+            catch (AbandonedMutexException) { acquired = true; }
+
+            if (acquired)
+            {
+                probe.ReleaseMutex();
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool TryAcquireVaultLock(string rootPath)
+    {
+        var norm = NormalizeVaultPath(rootPath);
+        if (_lockedVaultPath != null && string.Equals(norm, _lockedVaultPath, StringComparison.Ordinal))
+            return true;
+
+        Mutex? nextMutex = null;
+        try
+        {
+            nextMutex = new Mutex(false, GetVaultMutexName(rootPath));
+            bool acquired;
+            try { acquired = nextMutex.WaitOne(0, false); }
+            catch (AbandonedMutexException) { acquired = true; }
+
+            if (!acquired)
+            {
+                nextMutex.Dispose();
+                return false;
+            }
+
+            ReleaseVaultLock();
+            _activeVaultMutex = nextMutex;
+            _lockedVaultPath = norm;
+            return true;
+        }
+        catch
+        {
+            nextMutex?.Dispose();
+            return true;
+        }
+    }
+
+    private void ReleaseVaultLock()
+    {
+        if (_activeVaultMutex != null)
+        {
+            try { _activeVaultMutex.ReleaseMutex(); } catch { /* ignore */ }
+            _activeVaultMutex.Dispose();
+            _activeVaultMutex = null;
+        }
+        _lockedVaultPath = null;
     }
 
     public void RenameVault(string vaultId, string newName)
@@ -1421,5 +1518,6 @@ public sealed class VaultService : IDisposable
     {
         _watcher?.Dispose();
         _debounceTimer?.Dispose();
+        ReleaseVaultLock();
     }
 }

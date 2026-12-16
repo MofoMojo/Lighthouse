@@ -392,6 +392,27 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task VaultService_SingleInstanceLock_PreventsConcurrentSameWorkspace()
+    {
+        var vaultPath = Path.Combine(_tempRoot, "LockedVault");
+        var settings1 = Path.Combine(_tempRoot, "settings-lock-1.json");
+        var settings2 = Path.Combine(_tempRoot, "settings-lock-2.json");
+
+        using var svc1 = new VaultService(new VaultEventBus(), settings1);
+        svc1.AddVault("Work", vaultPath);
+
+        using var svc2 = new VaultService(new VaultEventBus(), settings2);
+        // Named Windows Mutexes are re-entrant on the same thread; check from a separate thread to simulate another instance
+        var lockedOnOtherThread = await Task.Run(() => svc2.IsVaultLockedByAnotherInstance(vaultPath));
+        Assert.True(lockedOnOtherThread);
+
+        // After svc1 disposes (releases mutex), svc2 can acquire it
+        svc1.Dispose();
+        var lockedAfterDispose = await Task.Run(() => svc2.IsVaultLockedByAnotherInstance(vaultPath));
+        Assert.False(lockedAfterDispose);
+    }
+
+    [Fact]
     public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
     {
         var settingsPath = Path.Combine(_tempRoot, "settings-details.json");
