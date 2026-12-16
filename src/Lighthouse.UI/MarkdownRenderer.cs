@@ -1,3 +1,4 @@
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -117,6 +118,7 @@ public static class MarkdownRenderer
         }
 
         Button? toggleBtn = null;
+        Button? copyTsvBtn = null;
         void ApplyMode(bool preview)
         {
             isPreview = preview;
@@ -126,14 +128,35 @@ public static class MarkdownRenderer
                 editor.Visibility = Visibility.Collapsed;
                 previewBox.Visibility = Visibility.Visible;
                 if (toggleBtn != null) toggleBtn.Content = "✎ Edit";
+                if (copyTsvBtn != null)
+                    copyTsvBtn.Visibility = string.IsNullOrWhiteSpace(editor.Text) ? Visibility.Collapsed : Visibility.Visible;
             }
             else
             {
                 previewBox.Visibility = Visibility.Collapsed;
                 editor.Visibility = Visibility.Visible;
                 if (toggleBtn != null) toggleBtn.Content = "👁 Preview";
+                if (copyTsvBtn != null) copyTsvBtn.Visibility = Visibility.Collapsed;
             }
         }
+
+        void CopyAsTsv()
+        {
+            var tsv = ToTsv(editor.Text);
+            if (string.IsNullOrWhiteSpace(tsv))
+            {
+                host?.ShowToast("Nothing to copy");
+                return;
+            }
+            Clipboard.SetText(tsv);
+            host?.ShowToast("Copied as TSV");
+        }
+
+        var ctxMenu = new ContextMenu();
+        var copyTsvMi = new MenuItem { Header = "📋 Copy as TSV" };
+        copyTsvMi.Click += (_, _) => CopyAsTsv();
+        ctxMenu.Items.Add(copyTsvMi);
+        previewBox.ContextMenu = ctxMenu;
 
         toggleBtn = UiKit.SecondaryButton(isPreview ? "✎ Edit" : "👁 Preview", (_, _) =>
         {
@@ -145,6 +168,13 @@ public static class MarkdownRenderer
         toggleBtn.ToolTip = "Switch between rendered Markdown preview and raw Markdown editor";
         DockPanel.SetDock(toggleBtn, Dock.Right);
         header.Children.Add(toggleBtn);
+
+        copyTsvBtn = UiKit.SecondaryButton("📋 Copy TSV", (_, _) => CopyAsTsv(), new Thickness(0, 0, 6, 0));
+        copyTsvBtn.Padding = new Thickness(8, 2, 8, 2);
+        copyTsvBtn.FontSize = 11;
+        copyTsvBtn.ToolTip = "Copy rendered tables (or lists/text) as tab-separated values for Excel/Sheets";
+        DockPanel.SetDock(copyTsvBtn, Dock.Right);
+        header.Children.Add(copyTsvBtn);
 
         var lbl = new TextBlock
         {
@@ -440,5 +470,132 @@ public static class MarkdownRenderer
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// Converts Markdown tables (or lists/paragraphs when no tables exist) into tab-separated values (TSV).
+    /// </summary>
+    public static string ToTsv(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
+
+        var doc = Markdig.Markdown.Parse(markdown, Pipeline);
+        var tables = doc.Descendants<Markdig.Extensions.Tables.Table>().ToList();
+        var lines = new List<string>();
+
+        if (tables.Count > 0)
+        {
+            for (var t = 0; t < tables.Count; t++)
+            {
+                if (t > 0) lines.Add(string.Empty);
+                foreach (var rowObj in tables[t])
+                {
+                    if (rowObj is not Markdig.Extensions.Tables.TableRow mdRow) continue;
+                    var cells = new List<string>();
+                    foreach (var cellObj in mdRow)
+                    {
+                        if (cellObj is not Markdig.Extensions.Tables.TableCell mdCell) continue;
+                        var cellText = ExtractPlainText(mdCell).Replace('\t', ' ').Replace("\r", "").Replace('\n', ' ').Trim();
+                        cells.Add(cellText);
+                    }
+                    lines.Add(string.Join("\t", cells));
+                }
+            }
+            return string.Join("\r\n", lines);
+        }
+
+        foreach (var block in doc)
+            AppendBlockAsTsvLines(block, lines);
+
+        return string.Join("\r\n", lines);
+    }
+
+    private static void AppendBlockAsTsvLines(Markdig.Syntax.Block block, List<string> lines)
+    {
+        switch (block)
+        {
+            case HeadingBlock hb:
+                lines.Add(ExtractInlineText(hb.Inline).Trim());
+                break;
+            case ParagraphBlock pb:
+                lines.Add(ExtractInlineText(pb.Inline).Trim());
+                break;
+            case ListBlock lb:
+                foreach (var item in lb.OfType<ListItemBlock>())
+                {
+                    var task = item.Descendants<TaskList>().FirstOrDefault();
+                    var text = ExtractPlainText(item).Replace('\t', ' ').Replace("\r", "").Replace('\n', ' ').Trim();
+                    if (task != null)
+                        lines.Add($"{(task.Checked ? "Done" : "Todo")}\t{text}");
+                    else if (!string.IsNullOrEmpty(text))
+                        lines.Add(text);
+                }
+                break;
+            case QuoteBlock qb:
+                foreach (var child in qb)
+                    AppendBlockAsTsvLines(child, lines);
+                break;
+            case CodeBlock cb:
+                lines.Add(cb.Lines.ToString().TrimEnd());
+                break;
+        }
+    }
+
+    private static string ExtractPlainText(ContainerBlock container)
+    {
+        var sb = new StringBuilder();
+        foreach (var child in container)
+        {
+            if (child is ParagraphBlock pb)
+            {
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(ExtractInlineText(pb.Inline));
+            }
+            else if (child is LeafBlock leaf && leaf.Inline != null)
+            {
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(ExtractInlineText(leaf.Inline));
+            }
+            else if (child is ContainerBlock sub)
+            {
+                var inner = ExtractPlainText(sub);
+                if (!string.IsNullOrWhiteSpace(inner))
+                {
+                    if (sb.Length > 0) sb.Append(' ');
+                    sb.Append(inner);
+                }
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string ExtractInlineText(ContainerInline? container)
+    {
+        if (container == null) return string.Empty;
+        var sb = new StringBuilder();
+        foreach (var inline in container)
+        {
+            switch (inline)
+            {
+                case LiteralInline lit:
+                    sb.Append(lit.Content.ToString());
+                    break;
+                case CodeInline ci:
+                    sb.Append(ci.Content);
+                    break;
+                case LineBreakInline:
+                    sb.Append(' ');
+                    break;
+                case AutolinkInline ai:
+                    sb.Append(ai.Url);
+                    break;
+                case TaskList:
+                    break;
+                case ContainerInline nested:
+                    sb.Append(ExtractInlineText(nested));
+                    break;
+            }
+        }
+        return sb.ToString();
     }
 }

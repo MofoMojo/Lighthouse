@@ -7,6 +7,7 @@ using Lighthouse.Core.Updates;
 using Lighthouse.Core.Vault;
 using Lighthouse.Plugin.Bookmarks;
 using Lighthouse.Plugin.Launcher;
+using Lighthouse.UI;
 
 namespace Lighthouse.Tests;
 
@@ -410,6 +411,26 @@ public sealed class CoreTests : IDisposable
         svc1.Dispose();
         var lockedAfterDispose = await Task.Run(() => svc2.IsVaultLockedByAnotherInstance(vaultPath));
         Assert.False(lockedAfterDispose);
+    }
+
+    [Fact]
+    public void MarkdownRenderer_ToTsv_ExtractsTablesAndTaskLists()
+    {
+        var mdTable = """
+        | Name | Status | Owner |
+        | :--- | :---: | ---: |
+        | **API** | `Ready` | [Alex](https://example.com) |
+        | Docs | Pending | Sam |
+        """;
+
+        var tsv = MarkdownRenderer.ToTsv(mdTable);
+        Assert.Equal("Name\tStatus\tOwner\r\nAPI\tReady\tAlex\r\nDocs\tPending\tSam", tsv);
+
+        var mdTasks = """
+        - [x] Ship v1
+        - [ ] Write guide
+        """;
+        Assert.Equal("Done\tShip v1\r\nTodo\tWrite guide", MarkdownRenderer.ToTsv(mdTasks));
     }
 
     [Fact]

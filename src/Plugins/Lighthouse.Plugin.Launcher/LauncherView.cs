@@ -805,15 +805,15 @@ public sealed class LauncherView : UserControl
         {
             Text = item.Name,
             FontSize = 11.5,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
-            MaxWidth = 72,
+            MaxWidth = 74,
             Margin = new Thickness(0, 5, 0, 0)
         };
         label.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
 
-        var tileStack = new StackPanel { Width = 74, HorizontalAlignment = HorizontalAlignment.Center };
+        var tileStack = new StackPanel { Width = 76, HorizontalAlignment = HorizontalAlignment.Center };
         tileStack.Children.Add(iconHolder);
         tileStack.Children.Add(label);
 
@@ -822,6 +822,8 @@ public sealed class LauncherView : UserControl
             Content = tileStack,
             Padding = new Thickness(4, 6, 4, 6),
             Margin = new Thickness(0, 0, 6, 6),
+            VerticalAlignment = VerticalAlignment.Top,
+            VerticalContentAlignment = VerticalAlignment.Top,
             BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,

@@ -7,17 +7,20 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [1.0.4] — 2026-12-16
 
 ### Added
+- **Copy Markdown Preview as TSV (`MarkdownRenderer.ToTsv` + `📋 Copy TSV`)**: Added a **`📋 Copy TSV`** button (and right-click **`📋 Copy as TSV`** option) on rendered Markdown previews to copy tables (or task/bullet lists) as tab-separated values ready for Excel, Google Sheets, or Teams.
 - **Add URLs & Bookmarks to App Launcher**:
-  - **URL Support & Favicons in App Launcher**: Enhanced `LauncherView` to auto-prepend `https://` for bare domains (e.g. `github.com`), accept browser URL drags (`UniformResourceLocator`), and display cached website favicons (`_launcher/_favicons/`).
+  - **URL Support & Favicons in App Launcher**: Enhanced `LauncherView` to auto-prepend `https://` for bare domains (e.g. `github.com`), accept browser URL drags (`UniformResourceLocator`), and display cached website favicons (`_launcher/_favicons/`, reusing `_bookmarks/.favicons/` or fetching direct `/favicon.ico` + Google S2 fallback).
   - **Bookmark → App Launcher (`🚀 Add to App Launcher`)**: Right-clicking any bookmark in **Bookmarks** now offers **`🚀 Add to App Launcher`** when the App Launcher plugin is enabled (with a group picker when Launcher groups exist).
 - **Resizable & Persistent Notes Window**: The PARA Markdown Notes dialog is now resizable from any edge or corner and remembers its dimensions across invocations and restarts (`AppSettings.NoteDialogWidth` / `NoteDialogHeight`).
 - **Rendered Markdown Preview with `Markdig` (`MarkdownRenderer`)**: Added `Markdig`-powered Markdown rendering (headings, bold/italic/strikethrough, tables, task lists, code blocks, blockquotes, and clickable links) with a **`👁 Preview` / `✎ Edit`** toggle on PARA **Notes**, **Overview & Purpose**, **Outcome Vision**, **Status**, and **Resource Notes** (populated notes/fields open in Preview by default without losing unsaved edits on toggle).
 
 ### Fixed
+- **Wrapped Pill Vertical Spacing (`UiKit.Pill` & Task Links)**: Updated default pill and task link margins from `(0, 0, 6, 0)` to `(0, 0, 6, 6)` so wrapped rows in narrower windows (e.g., PARA Project cards and task metadata) have equal vertical and horizontal spacing.
 - **App Launcher Icon Extraction (`LauncherIconCache`)**: Replaced `ExtractAssociatedIcon(string)` with `SHGetFileInfo` (`SHGFI_ICON | SHGFI_LARGEICON`) plus quote-stripping and `PATH` resolution so `.exe`, `.lnk`, and bare command names reliably display their native Windows icons.
 - **Detached Updater Helper & Explicit Vault Mutex Release**: Updated [GitHubReleaseUpdater.cs](I:/Repos/Lighthouse/src/Lighthouse.Core/Updates/GitHubReleaseUpdater.cs) to launch the update helper with `UseShellExecute = true` from `%TEMP%` (with handle-release delay and `%TEMP%\lighthouse-last-update.log`), and disposed `VaultService` on `Application.Exit` in [App.xaml.cs](I:/Repos/Lighthouse/src/Lighthouse.App/App.xaml.cs) so `Lighthouse.exe` relaunches cleanly after upgrading.
 
 ### Changed
+- **Wrapped Multi-Line Labels in App Launcher Icon Grid**: Icon grid tiles in `LauncherView` now wrap long app/shortcut names onto multiple lines (`TextWrapping.Wrap`, top-aligned) instead of truncating with ellipsis.
 - **Dedicated `NOTES` Section on PARA Projects & Areas**: Moved **`＋ Note`** out of the link input row into its own **`NOTES`** section header (with `📝` note pills grouped cleanly beneath it) above `EMAILS, LINKS & ATTACHMENTS`.
 
 ## [1.0.2] — 2026-12-16

@@ -75,7 +75,7 @@ public static class UiKit
             Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(bgHex)),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8, 2, 8, 2),
-            Margin = margin ?? new Thickness(0, 0, 6, 0),
+            Margin = margin ?? new Thickness(0, 0, 6, 6),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
@@ -261,7 +261,7 @@ public static class UiKit
                 Content = icon + link.Label,
                 FontSize = 11.5,
                 Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 0, 6, 6),
                 BorderThickness = new Thickness(0),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DBEAFE")),

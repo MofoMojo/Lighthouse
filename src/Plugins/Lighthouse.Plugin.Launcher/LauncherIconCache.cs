@@ -62,24 +62,38 @@ internal static class LauncherIconCache
                 Directory.CreateDirectory(cacheDir);
                 var safeHost = string.Concat(host.Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '-' ? c : '_'));
                 var filePath = Path.Combine(cacheDir, safeHost + ".png");
+                var bookmarksCache = Path.Combine(vaultRoot, "_bookmarks", ".favicons", safeHost + ".png");
 
-                if (!File.Exists(filePath))
+                byte[]? data = null;
+                if (File.Exists(filePath))
+                    data = await File.ReadAllBytesAsync(filePath);
+                else if (File.Exists(bookmarksCache))
+                    data = await File.ReadAllBytesAsync(bookmarksCache);
+
+                ImageSource? bmp = data != null ? TryDecodeImage(data) : null;
+                if (bmp == null)
                 {
-                    var faviconUrl = $"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(host)}&sz=64";
-                    var bytes = await Http.GetByteArrayAsync(faviconUrl);
-                    if (bytes.Length < 100) return;
-                    await File.WriteAllBytesAsync(filePath, bytes);
+                    // Try direct site /favicon.ico first (works for internal/intranet sites), then Google S2 favicon service
+                    var candidates = new[]
+                    {
+                        $"{uri.Scheme}://{uri.Authority}/favicon.ico",
+                        $"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(host)}&sz=64"
+                    };
+                    foreach (var favUrl in candidates)
+                    {
+                        var fetched = await TryDownloadBytesAsync(favUrl);
+                        if (fetched is not { Length: > 64 }) continue;
+                        var decoded = TryDecodeImage(fetched);
+                        if (decoded != null)
+                        {
+                            bmp = decoded;
+                            await File.WriteAllBytesAsync(filePath, fetched);
+                            break;
+                        }
+                    }
                 }
 
-                var data = await File.ReadAllBytesAsync(filePath);
-                using var ms = new MemoryStream(data);
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = ms;
-                bmp.EndInit();
-                bmp.Freeze();
-
+                if (bmp == null) return;
                 Cache[host] = bmp;
                 Application.Current?.Dispatcher.BeginInvoke(() => onLoaded(bmp));
             }
@@ -88,6 +102,39 @@ internal static class LauncherIconCache
                 // Fall back to 🌐 badge
             }
         });
+    }
+
+    private static async Task<byte[]?> TryDownloadBytesAsync(string url)
+    {
+        try
+        {
+            using var resp = await Http.GetAsync(url);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadAsByteArrayAsync();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static ImageSource? TryDecodeImage(byte[] bytes)
+    {
+        try
+        {
+            using var ms = new MemoryStream(bytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static void LoadIconAsync(string targetPath, Action<ImageSource> onLoaded)
