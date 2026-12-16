@@ -478,6 +478,23 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void VaultService_NestedResourceTopics_CreatesParsesAndMoves()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-res-topics.json");
+        var vaultPath = Path.Combine(_tempRoot, "ResTopicsVault");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        vault.AddVault("Work", vaultPath);
+
+        var created = vault.CreateResource("Cloud / Azure / VNet Design", "Hub-and-spoke");
+        Assert.Equal("VNet Design", created.Title);
+        Assert.Equal("Cloud/Azure", created.TopicPath);
+
+        var moved = vault.MoveResourceToTopic(created, "Networking");
+        Assert.NotNull(moved);
+        Assert.Equal("Networking", moved!.TopicPath);
+    }
+
+    [Fact]
     public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
     {
         var settingsPath = Path.Combine(_tempRoot, "settings-details.json");

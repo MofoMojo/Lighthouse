@@ -414,6 +414,13 @@ public sealed class MainWindow : Window
     {
         var desc = _host.Views.FirstOrDefault(v => v.Id.Equals(viewId, StringComparison.OrdinalIgnoreCase));
         if (desc == null) return;
+
+        if (!viewId.Equals(_activeViewId, StringComparison.OrdinalIgnoreCase) &&
+            _contentHost.Content is Lighthouse.Plugin.Para.Views.ParaExplorerView para &&
+            !para.CanNavigateAway())
+        {
+            return;
+        }
         _activeViewId = desc.Id;
         _contentHost.Content = desc.CreateView(parameter);
         RenderSidebar(_vault.CurrentSnapshot);

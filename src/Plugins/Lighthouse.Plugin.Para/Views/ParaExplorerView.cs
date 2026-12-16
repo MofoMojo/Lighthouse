@@ -15,6 +15,7 @@ public sealed class ParaExplorerView : UserControl
     private ParaCategory _activeCategory;
     private ParaItem? _selected;
     private bool _editRawMarkdown;
+    private string? _resourceTopicFilter; // null = All, "" = Root, or "Topic/Sub"
 
     // Preserves in-progress detail edits across background FileSystemWatcher/OneDrive refreshes
     private string? _draftItemPath;
@@ -25,6 +26,24 @@ public sealed class ParaExplorerView : UserControl
     private string? _draftOverview;
     private string? _draftOutcome;
     private string? _draftStatusNotes;
+    private string? _draftResourceBody;
+
+    public bool CanNavigateAway() => ConfirmDiscardPendingChanges();
+
+    private bool ConfirmDiscardPendingChanges()
+    {
+        if (!_isDetailDirty) return true;
+        var title = _selected?.Title ?? "this item";
+        var discard = ThemedDialog.Confirm(
+            Window.GetWindow(this),
+            "Unsaved Changes",
+            $"You have unsaved changes to \"{title}\".\n\nDiscard your changes and leave without saving?",
+            confirmLabel: "Discard Changes",
+            isDanger: true);
+        if (discard)
+            _isDetailDirty = false;
+        return discard;
+    }
 
     private readonly StackPanel _tabsPanel;
     private readonly TextBox _newTitleBox;
@@ -62,7 +81,11 @@ public sealed class ParaExplorerView : UserControl
         createGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         createGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        _newTitleBox = UiKit.StyledTextBox("New Project / Area / Resource title...", 200);
+        _newTitleBox = UiKit.StyledTextBox(
+            initialCategory == ParaCategory.Resources
+                ? "New Resource (or Topic / Resource title)..."
+                : "New Project / Area / Resource title...",
+            200);
         _newTitleBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) CreateNewItem(); };
         Grid.SetColumn(_newTitleBox, 0);
         createGrid.Children.Add(_newTitleBox);
@@ -119,6 +142,8 @@ public sealed class ParaExplorerView : UserControl
         var match = all.FirstOrDefault(i => i.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase));
         if (match != null)
         {
+            if (_selected != null && !match.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase) && !ConfirmDiscardPendingChanges())
+                return;
             _activeCategory = match.Category;
             _selected = match;
             _isDetailDirty = false;
@@ -132,6 +157,7 @@ public sealed class ParaExplorerView : UserControl
     {
         var title = _newTitleBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(title)) return;
+        if (!ConfirmDiscardPendingChanges()) return;
 
         DateOnly? due = _newDuePicker.SelectedDate.HasValue
             ? DateOnly.FromDateTime(_newDuePicker.SelectedDate.Value)
@@ -180,9 +206,16 @@ public sealed class ParaExplorerView : UserControl
         foreach (var (cat, label, count) in tabs)
         {
             var text = $"{label} ({count})";
+            var targetViewId = cat switch
+            {
+                ParaCategory.Areas => "para.areas",
+                ParaCategory.Projects => "para.projects",
+                ParaCategory.Resources => "para.resources",
+                _ => "para.archives"
+            };
             var btn = cat == _activeCategory
-                ? UiKit.PrimaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; _isDetailDirty = false; Render(snap); }, new Thickness(0, 0, 8, 0))
-                : UiKit.SecondaryButton(text, (_, _) => { _activeCategory = cat; _selected = null; _editRawMarkdown = false; _isDetailDirty = false; Render(snap); }, new Thickness(0, 0, 8, 0));
+                ? UiKit.PrimaryButton(text, (_, _) => { }, new Thickness(0, 0, 8, 0))
+                : UiKit.SecondaryButton(text, (_, _) => _host.NavigateTo(targetViewId), new Thickness(0, 0, 8, 0));
             _tabsPanel.Children.Add(btn);
         }
 
@@ -203,11 +236,41 @@ public sealed class ParaExplorerView : UserControl
             _ => snap.Projects
         };
 
+        var resourceTopics = _activeCategory == ParaCategory.Resources
+            ? snap.Resources.Where(r => !string.IsNullOrWhiteSpace(r.TopicPath)).Select(r => r.TopicPath!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t).ToList()
+            : new List<string>();
+
+        if (_activeCategory == ParaCategory.Resources && _resourceTopicFilter != null)
+        {
+            items = _resourceTopicFilter == string.Empty
+                ? items.Where(r => string.IsNullOrWhiteSpace(r.TopicPath)).ToList()
+                : items.Where(r => string.Equals(r.TopicPath, _resourceTopicFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
         if (_selected != null)
             _selected = items.FirstOrDefault(i => i.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase));
         _selected ??= items.FirstOrDefault();
 
         _cardsPanel.Children.Clear();
+        if (_activeCategory == ParaCategory.Resources && resourceTopics.Count > 0)
+        {
+            var topicBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            void AddTopicPill(string lbl, string? filterVal)
+            {
+                var active = _resourceTopicFilter == filterVal;
+                var b = active
+                    ? UiKit.PrimaryButton(lbl, (_, _) => { if (!ConfirmDiscardPendingChanges()) return; _resourceTopicFilter = filterVal; Render(snap); }, new Thickness(0, 0, 5, 5))
+                    : UiKit.SecondaryButton(lbl, (_, _) => { if (!ConfirmDiscardPendingChanges()) return; _resourceTopicFilter = filterVal; Render(snap); }, new Thickness(0, 0, 5, 5));
+                b.Padding = new Thickness(8, 3, 8, 3);
+                b.FontSize = 11.5;
+                topicBar.Children.Add(b);
+            }
+            AddTopicPill($"All ({snap.Resources.Count})", null);
+            AddTopicPill("Root", "");
+            foreach (var tp in resourceTopics)
+                AddTopicPill("📁 " + tp, tp);
+            _cardsPanel.Children.Add(topicBar);
+        }
         if (items.Count == 0)
         {
             var empty = new TextBlock { Text = $"No items in {_activeCategory} yet. Create one above!" };
@@ -233,8 +296,19 @@ public sealed class ParaExplorerView : UserControl
                     pills.Children.Add(UiKit.Pill("📅 Ongoing", "#F1F5F9", "#475569"));
                 if (!string.IsNullOrWhiteSpace(item.AreaSlug))
                     pills.Children.Add(UiKit.Pill("🧭 " + item.AreaSlug, "#E0E7FF", "#3730A3"));
-                if (item.Category is ParaCategory.Projects or ParaCategory.Areas)
+                if (!string.IsNullOrWhiteSpace(item.TopicPath))
+                    pills.Children.Add(UiKit.Pill("📁 " + item.TopicPath, "#FEF3C7", "#92400E"));
+                if (item.Category == ParaCategory.Projects)
+                {
                     pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
+                }
+                else if (item.Category == ParaCategory.Areas)
+                {
+                    var projCount = snap.Projects.Count(p => string.Equals(p.AreaSlug, item.Slug, StringComparison.OrdinalIgnoreCase));
+                    pills.Children.Add(UiKit.Pill($"📁 {projCount} project(s)", "#E0E7FF", "#3730A3"));
+                    if (item.Tasks.Count > 0)
+                        pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
+                }
                 if (item.MindMapPaths.Count > 0)
                     pills.Children.Add(UiKit.Pill($"🧠 {item.MindMapPaths.Count} map(s)", "#EDE9FE", "#5B21B6"));
                 if (item.AttachmentPaths.Count > 0)
@@ -248,9 +322,11 @@ public sealed class ParaExplorerView : UserControl
                     card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
                 card.MouseLeftButtonUp += (_, _) =>
                 {
+                    if (_selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase))
+                        return;
+                    if (!ConfirmDiscardPendingChanges()) return;
                     _selected = item;
                     _editRawMarkdown = false;
-                    _isDetailDirty = false;
                     Render(snap);
                 };
                 _cardsPanel.Children.Add(card);
@@ -311,6 +387,7 @@ public sealed class ParaExplorerView : UserControl
         {
             btns.Children.Add(UiKit.SecondaryButton(_editRawMarkdown ? "Visual View" : "Edit Markdown", (_, _) =>
             {
+                if (!ConfirmDiscardPendingChanges()) return;
                 _editRawMarkdown = !_editRawMarkdown;
                 RenderDetail();
             }, new Thickness(0, 0, 6, 0)));
@@ -667,10 +744,7 @@ public sealed class ParaExplorerView : UserControl
                             $"📁 {cp.Title} ({cp.CompletedTaskCount}/{cp.Tasks.Count})",
                             (_, _) =>
                             {
-                                _activeCategory = ParaCategory.Projects;
-                                _selected = targetProj;
-                                _editRawMarkdown = false;
-                                Render(_host.Vault.CurrentSnapshot);
+                                _host.NavigateTo("para.projects", targetProj.FilePath);
                             },
                             new Thickness(0, 0, 6, 6)));
                     }
@@ -680,12 +754,44 @@ public sealed class ParaExplorerView : UserControl
         }
         else if (isResource)
         {
+            if (item.Category == ParaCategory.Resources)
+            {
+                var topicRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+                var topicCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 4, 6, 4) };
+                topicCombo.Items.Add("");
+                foreach (var tp in _host.Vault.CurrentSnapshot.Resources
+                    .Where(r => !string.IsNullOrWhiteSpace(r.TopicPath))
+                    .Select(r => r.TopicPath!)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(t => t))
+                {
+                    topicCombo.Items.Add(tp);
+                }
+                topicCombo.Text = item.TopicPath ?? string.Empty;
+
+                var moveTopicBtn = UiKit.SecondaryButton("📁 Move", (_, _) =>
+                {
+                    if (!ConfirmDiscardPendingChanges()) return;
+                    var moved = _host.Vault.MoveResourceToTopic(item, topicCombo.Text);
+                    if (moved != null) _selected = moved;
+                }, new Thickness(8, 0, 0, 0));
+                moveTopicBtn.ToolTip = "Move this Resource into a topic subfolder (leave blank for root)";
+                DockPanel.SetDock(moveTopicBtn, Dock.Right);
+                topicRow.Children.Add(moveTopicBtn);
+                topicRow.Children.Add(topicCombo);
+
+                var topicField = UiKit.LabeledField("Topic / Subfolder (e.g. Cloud/Azure — blank for root)", topicRow);
+                topicField.Margin = new Thickness(0, 0, 0, 10);
+                sp.Children.Add(topicField);
+            }
+
+            var useResDraft = _isDetailDirty && string.Equals(_draftItemPath, item.FilePath, StringComparison.OrdinalIgnoreCase);
             var bodyContent = File.Exists(item.FilePath)
                 ? MarkdownParser.ParseFrontmatter(File.ReadAllText(item.FilePath)).Body
                 : string.Empty;
 
             var notesBox = UiKit.StyledTextBox("Write your reference notes here...", 240);
-            notesBox.Text = bodyContent;
+            notesBox.Text = useResDraft ? (_draftResourceBody ?? string.Empty) : bodyContent;
             notesBox.AcceptsReturn = true;
             notesBox.TextWrapping = TextWrapping.Wrap;
             notesBox.MinHeight = 240;
@@ -697,15 +803,36 @@ public sealed class ParaExplorerView : UserControl
                 notesBox,
                 _host,
                 item.FolderPath,
-                startInPreview: !string.IsNullOrWhiteSpace(notesBox.Text),
+                startInPreview: !useResDraft && !string.IsNullOrWhiteSpace(notesBox.Text),
                 previewMaxHeight: 420);
             notesField.Margin = new Thickness(0, 0, 0, 8);
             sp.Children.Add(notesField);
 
-            sp.Children.Add(UiKit.PrimaryButton("💾 Save Notes", (_, _) =>
+            Button? saveResBtn = null;
+            void RefreshResSaveState()
             {
+                if (saveResBtn == null) return;
+                var changed = !string.Equals(notesBox.Text.Trim(), bodyContent.Trim(), StringComparison.Ordinal);
+                saveResBtn.IsEnabled = changed;
+                saveResBtn.Opacity = changed ? 1.0 : 0.42;
+                saveResBtn.ToolTip = changed ? "Save unsaved notes" : "Notes are up-to-date";
+            }
+
+            notesBox.TextChanged += (_, _) =>
+            {
+                _draftItemPath = item.FilePath;
+                _draftResourceBody = notesBox.Text;
+                _isDetailDirty = !string.Equals(notesBox.Text.Trim(), bodyContent.Trim(), StringComparison.Ordinal);
+                RefreshResSaveState();
+            };
+
+            saveResBtn = UiKit.PrimaryButton("💾 Save Notes", (_, _) =>
+            {
+                _isDetailDirty = false;
                 _host.Vault.UpdateParaItemDetails(item, newResourceBody: notesBox.Text);
-            }, new Thickness(0, 0, 0, 14)));
+            }, new Thickness(0, 0, 0, 14));
+            RefreshResSaveState();
+            sp.Children.Add(saveResBtn);
         }
 
         // Inline Add Next Action for Projects/Areas

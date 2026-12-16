@@ -4,6 +4,16 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.11] — 2026-12-16
+
+### Added
+- **Nested Resource Topic Subfolders (`30_Resources/<Topic>/`)**: Create Resources directly in topic subfolders via `Topic / Resource Title` (or move existing Resources using the **Topic / Subfolder** picker on the Resource card), filter by topic pills, and see `📁 <Topic>` badges in the Resource list.
+- **Unsaved Changes Confirmation Guard (`ParaExplorerView` + `MainWindow`)**:
+
+### Fixed
+- **Area Linked Project Count Pill (`📁 N project(s)`)**: Area cards in the left-hand PARA Explorer list now show **`📁 <N> project(s)`** for linked Projects (and only show task counts when the Area itself has direct tasks).
+- **PARA Tab & Sidebar Selection Sync**: Clicking the horizontal **Areas / Projects / Resources / Archives** tabs (or a Project pill inside an Area) now navigates through the shell so the left-hand sidebar highlight stays in sync. Switching PARA items, categories, raw Markdown view, or sidebar tabs while a Project, Area, or Resource has unsaved edits now prompts to confirm discarding changes before leaving (and **Resource Notes** now uses the same dirty-aware **💾 Save Notes** dimming).
+
 ## [1.0.10] — 2026-12-16
 
 ### Added

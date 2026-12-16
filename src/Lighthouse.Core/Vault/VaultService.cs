@@ -334,7 +334,12 @@ public sealed class VaultService : IDisposable
             {
                 foreach (var file in Directory.GetFiles(resourcesDir, "*.md", SearchOption.AllDirectories))
                 {
-                    var item = ParseResourceFile(file, ParaCategory.Resources, null);
+                    var relFile = Path.GetRelativePath(resourcesDir, file);
+                    if (relFile.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        .Any(seg => seg.StartsWith('.') || seg.Equals("_attachments", StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    var item = ParseResourceFile(file, ParaCategory.Resources, null, resourcesDir);
                     snap.Resources.Add(item);
                 }
                 snap.MindMapFiles.AddRange(Directory.GetFiles(resourcesDir, "*.mmap", SearchOption.AllDirectories));
@@ -784,27 +789,90 @@ public sealed class VaultService : IDisposable
         return snap.Areas.First(a => a.Slug == slug);
     }
 
-    public ParaItem CreateResource(string title, string? content = null, IEnumerable<string>? tags = null)
+    public ParaItem CreateResource(string title, string? content = null, IEnumerable<string>? tags = null, string? topicSubfolder = null)
     {
+        var cleanTitle = title.Trim();
+        var topic = topicSubfolder;
+        if (string.IsNullOrWhiteSpace(topic) && cleanTitle.Contains('/'))
+        {
+            var parts = cleanTitle.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length >= 2)
+            {
+                topic = string.Join("/", parts[..^1]);
+                cleanTitle = parts[^1];
+            }
+        }
+
         var dir = Path.Combine(ActiveVault.RootPath, "30_Resources");
+        if (!string.IsNullOrWhiteSpace(topic))
+        {
+            var segments = topic.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(SanitizeTopicSegment)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .ToArray();
+            if (segments.Length > 0)
+                dir = Path.Combine(new[] { dir }.Concat(segments).ToArray());
+        }
+
         Directory.CreateDirectory(dir);
-        var slug = EnsureUniqueFileSlug(dir, MarkdownParser.Slugify(title), ".md");
+        var slug = EnsureUniqueFileSlug(dir, MarkdownParser.Slugify(cleanTitle), ".md");
         var file = Path.Combine(dir, slug + ".md");
         var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         var fm = new Dictionary<string, string>
         {
-            ["title"] = title.Trim(),
+            ["title"] = cleanTitle,
             ["type"] = "resource",
             ["created"] = today
         };
 
-        var body = string.IsNullOrWhiteSpace(content) ? $"# {title.Trim()}\n\n" : content.Trim() + "\n";
+        var body = string.IsNullOrWhiteSpace(content) ? $"# {cleanTitle}\n\n" : content.Trim() + "\n";
 
         WithSuppressedWatcher(() => File.WriteAllText(file, MarkdownParser.WriteFrontmatter(fm, tags, body)));
         var snap = RefreshIndex();
-        _eventBus.PublishToast($"Saved resource: {title.Trim()}");
+        _eventBus.PublishToast($"Saved resource: {cleanTitle}");
         return snap.Resources.First(r => r.FilePath.Equals(file, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public ParaItem? MoveResourceToTopic(ParaItem item, string? topicSubfolder)
+    {
+        if (item.Category != ParaCategory.Resources || !File.Exists(item.FilePath)) return null;
+
+        var destDir = Path.Combine(ActiveVault.RootPath, "30_Resources");
+        if (!string.IsNullOrWhiteSpace(topicSubfolder))
+        {
+            var segments = topicSubfolder.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(SanitizeTopicSegment)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .ToArray();
+            if (segments.Length > 0)
+                destDir = Path.Combine(new[] { destDir }.Concat(segments).ToArray());
+        }
+
+        var currentDir = Path.GetFullPath(Path.GetDirectoryName(item.FilePath)!).TrimEnd('\\', '/');
+        var targetDirFull = Path.GetFullPath(destDir).TrimEnd('\\', '/');
+        if (string.Equals(currentDir, targetDirFull, StringComparison.OrdinalIgnoreCase))
+            return item;
+
+        Directory.CreateDirectory(destDir);
+        var destSlug = EnsureUniqueFileSlug(destDir, Path.GetFileNameWithoutExtension(item.FilePath), ".md");
+        var destFile = Path.Combine(destDir, destSlug + ".md");
+
+        var undo = BeginUndoCapture($"Move \"{item.Title}\"");
+        undo.FileSnapshots[item.FilePath] = File.ReadAllBytes(item.FilePath);
+        undo.FileSnapshots[destFile] = null;
+
+        WithSuppressedWatcher(() => File.Move(item.FilePath, destFile));
+        var snap = RefreshIndex();
+        var topicLabel = string.IsNullOrWhiteSpace(topicSubfolder) ? "Root" : topicSubfolder.Trim();
+        _eventBus.PublishToast($"Moved \"{item.Title}\" → {topicLabel}");
+        return snap.Resources.FirstOrDefault(r => r.FilePath.Equals(destFile, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string SanitizeTopicSegment(string segment)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string(segment.Trim().Select(c => invalid.Contains(c) ? '-' : c).ToArray());
     }
 
     public void ArchiveItem(ParaItem item)
@@ -1241,7 +1309,7 @@ public sealed class VaultService : IDisposable
         return item;
     }
 
-    private static ParaItem ParseResourceFile(string filePath, ParaCategory category, ParaCategory? archivedFrom)
+    private static ParaItem ParseResourceFile(string filePath, ParaCategory category, ParaCategory? archivedFrom, string? resourcesRootDir = null)
     {
         var raw = File.ReadAllText(filePath);
         var fmDoc = MarkdownParser.ParseFrontmatter(raw);
@@ -1250,12 +1318,22 @@ public sealed class VaultService : IDisposable
             ? t
             : slug.Replace('-', ' ');
 
+        string? topicPath = null;
+        var parentDir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(resourcesRootDir) && !string.IsNullOrWhiteSpace(parentDir))
+        {
+            var rel = Path.GetRelativePath(resourcesRootDir, parentDir);
+            if (rel != "." && !rel.StartsWith("..", StringComparison.Ordinal))
+                topicPath = rel.Replace('\\', '/');
+        }
+
         return new ParaItem
         {
             Slug = slug,
             Title = title,
             Category = category,
             ArchivedFrom = archivedFrom,
+            TopicPath = topicPath,
             Status = category == ParaCategory.Archives ? "archived" : "active",
             Tags = fmDoc.Tags,
             FilePath = filePath,

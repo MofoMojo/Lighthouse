@@ -127,6 +127,7 @@ public sealed class ParaItem
     public ParaCategory? ArchivedFrom { get; set; }
     public string Status { get; set; } = "active";
     public string? AreaSlug { get; set; }
+    public string? TopicPath { get; set; }
     public DateOnly? DueDate { get; set; }
     public DateOnly? CreatedDate { get; set; }
     public List<string> Tags { get; set; } = new();
