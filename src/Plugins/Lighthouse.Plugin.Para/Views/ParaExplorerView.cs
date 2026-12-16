@@ -756,6 +756,7 @@ public sealed class ParaExplorerView : UserControl
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
         linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var lblBox = UiKit.StyledTextBox("Label (e.g. Budget Email)", 100);
         Grid.SetColumn(lblBox, 0);
@@ -777,24 +778,165 @@ public sealed class ParaExplorerView : UserControl
         });
         Grid.SetColumn(addLinkBtn, 2);
         linkRow.Children.Add(addLinkBtn);
+
+        var addNoteBtn = UiKit.SecondaryButton("＋ Note", (_, _) => ShowMarkdownNoteDialog(item), new Thickness(6, 0, 0, 0));
+        addNoteBtn.ToolTip = "Add a titled Markdown note stored with this item";
+        Grid.SetColumn(addNoteBtn, 3);
+        linkRow.Children.Add(addNoteBtn);
         sp.Children.Add(linkRow);
 
         var attachWrap = new WrapPanel();
-        foreach (var att in item.AttachmentPaths)
-            attachWrap.Children.Add(UiKit.SecondaryButton("📎 " + Path.GetFileName(att), (_, _) => _host.OpenLink(att), new Thickness(0, 0, 6, 6)));
+        var noteLinks = File.Exists(item.FilePath)
+            ? MarkdownParser.ExtractLinks(MarkdownParser.ExtractSectionText(File.ReadAllText(item.FilePath), "Notes & Links"))
+            : new List<LinkRef>();
 
-        if (File.Exists(item.FilePath))
+        var linkedLocalPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var nl in noteLinks)
         {
-            var noteLinks = MarkdownParser.ExtractLinks(MarkdownParser.ExtractSectionText(File.ReadAllText(item.FilePath), "Notes & Links"));
-            foreach (var nl in noteLinks)
+            if (!nl.Target.Contains("://", StringComparison.Ordinal))
             {
-                var icon = nl.Kind == LinkKind.Email ? "📧 " : nl.Kind == LinkKind.Note ? "📝 " : "🔗 ";
-                attachWrap.Children.Add(UiKit.SecondaryButton(icon + nl.Label, (_, _) => _host.OpenLink(nl.Target, item.FolderPath), new Thickness(0, 0, 6, 6)));
+                try
+                {
+                    var full = Path.IsPathRooted(nl.Target)
+                        ? Path.GetFullPath(nl.Target)
+                        : Path.GetFullPath(Path.Combine(item.FolderPath, nl.Target));
+                    linkedLocalPaths.Add(full);
+                }
+                catch { /* ignore invalid paths */ }
             }
+        }
+
+        foreach (var att in item.AttachmentPaths)
+        {
+            if (linkedLocalPaths.Contains(Path.GetFullPath(att))) continue;
+            var attPath = att;
+            if (attPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                attachWrap.Children.Add(UiKit.SecondaryButton("📝 " + Path.GetFileNameWithoutExtension(attPath), (_, _) => ShowMarkdownNoteDialog(item, attPath, Path.GetFileNameWithoutExtension(attPath)), new Thickness(0, 0, 6, 6)));
+            else
+                attachWrap.Children.Add(UiKit.SecondaryButton("📎 " + Path.GetFileName(attPath), (_, _) => _host.OpenLink(attPath), new Thickness(0, 0, 6, 6)));
+        }
+
+        foreach (var nl in noteLinks)
+        {
+            var icon = nl.Kind == LinkKind.Email ? "📧 " : nl.Kind == LinkKind.Note ? "📝 " : "🔗 ";
+            var target = nl.Target;
+            var label = nl.Label;
+            if (!target.Contains("://", StringComparison.Ordinal) && target.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            {
+                var fullNotePath = Path.IsPathRooted(target)
+                    ? Path.GetFullPath(target)
+                    : Path.GetFullPath(Path.Combine(item.FolderPath, target));
+                if (File.Exists(fullNotePath))
+                {
+                    attachWrap.Children.Add(UiKit.SecondaryButton("📝 " + label, (_, _) => ShowMarkdownNoteDialog(item, fullNotePath, label), new Thickness(0, 0, 6, 6)));
+                    continue;
+                }
+            }
+            attachWrap.Children.Add(UiKit.SecondaryButton(icon + label, (_, _) => _host.OpenLink(target, item.FolderPath), new Thickness(0, 0, 6, 6)));
         }
         sp.Children.Add(attachWrap);
 
         _detailHost.Child = sp;
+    }
+
+    private void ShowMarkdownNoteDialog(ParaItem parentItem, string? existingNotePath = null, string? initialTitle = null)
+    {
+        Window? dlg = null;
+        var sp = new StackPanel();
+        var isNew = string.IsNullOrWhiteSpace(existingNotePath);
+
+        var titleBox = UiKit.StyledTextBox("e.g. Architecture Notes, PG Escalation Path, Meeting Summary...", 240);
+        if (!isNew)
+        {
+            titleBox.Text = initialTitle ?? Path.GetFileNameWithoutExtension(existingNotePath!);
+            titleBox.IsReadOnly = true;
+        }
+        var fTitle = UiKit.LabeledField("Note Title", titleBox);
+        fTitle.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(fTitle);
+
+        var bodyBox = UiKit.StyledTextBox("Write or paste Markdown content here...", 240);
+        bodyBox.AcceptsReturn = true;
+        bodyBox.TextWrapping = TextWrapping.Wrap;
+        bodyBox.Height = 260;
+        bodyBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        bodyBox.VerticalContentAlignment = VerticalAlignment.Top;
+        if (!isNew && File.Exists(existingNotePath))
+            bodyBox.Text = File.ReadAllText(existingNotePath);
+
+        var fBody = UiKit.LabeledField("Markdown Content", bodyBox);
+        fBody.Margin = new Thickness(0, 0, 0, 14);
+        sp.Children.Add(fBody);
+
+        var row = new DockPanel();
+        if (!isNew && File.Exists(existingNotePath))
+        {
+            var leftBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            leftBtns.Children.Add(UiKit.SecondaryButton("VS Code", (_, _) => _host.OpenInVsCode(existingNotePath!), new Thickness(0, 0, 6, 0)));
+            var delBtn = UiKit.SecondaryButton("🗑 Delete", (_, _) =>
+            {
+                var noteName = titleBox.Text;
+                if (ThemedDialog.Confirm(dlg, "Delete Markdown Note", $"Delete \"{noteName}\"?", confirmLabel: "Delete", isDanger: true))
+                {
+                    _host.Vault.DeleteFileWithUndo(existingNotePath!, noteName);
+                    dlg?.Close();
+                }
+            });
+            delBtn.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#DC2626"));
+            leftBtns.Children.Add(delBtn);
+            DockPanel.SetDock(leftBtns, Dock.Left);
+            row.Children.Add(leftBtns);
+        }
+
+        var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        rightBtns.Children.Add(UiKit.SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        rightBtns.Children.Add(UiKit.PrimaryButton(isNew ? "💾 Add Note" : "💾 Save Note", (_, _) =>
+        {
+            if (isNew)
+            {
+                var title = titleBox.Text.Trim();
+                if (string.IsNullOrWhiteSpace(title)) return;
+
+                var attachDir = Path.Combine(parentItem.FolderPath, "_attachments");
+                Directory.CreateDirectory(attachDir);
+
+                var slug = MarkdownParser.Slugify(title);
+                if (string.IsNullOrWhiteSpace(slug)) slug = "note";
+                var notePath = Path.Combine(attachDir, $"{slug}.md");
+                if (File.Exists(notePath))
+                    notePath = Path.Combine(attachDir, $"{slug}-{DateTime.Now:yyyyMMddHHmmss}.md");
+
+                var content = string.IsNullOrWhiteSpace(bodyBox.Text)
+                    ? $"# {title}\n"
+                    : $"# {title}\n\n{bodyBox.Text.TrimEnd()}\n";
+
+                _host.Vault.SaveMarkdownFile(notePath, content);
+                var rel = "./_attachments/" + Path.GetFileName(notePath);
+                _host.Vault.AppendNoteLink(parentItem.FilePath, new LinkRef
+                {
+                    Label = title,
+                    Target = rel,
+                    Kind = LinkKind.Note
+                });
+                _host.ShowToast($"Added note: {title}");
+            }
+            else if (existingNotePath != null)
+            {
+                _host.Vault.SaveMarkdownFile(existingNotePath, bodyBox.Text);
+                _host.ShowToast($"Saved note: {titleBox.Text}");
+            }
+            dlg?.Close();
+        }));
+        row.Children.Add(rightBtns);
+        sp.Children.Add(row);
+
+        dlg = ThemedDialog.CreateModal(
+            Window.GetWindow(this),
+            isNew ? $"New Markdown Note — {parentItem.Title}" : $"Note — {titleBox.Text}",
+            sp,
+            width: 580);
+        dlg.Loaded += (_, _) => (isNew ? titleBox : bodyBox).Focus();
+        dlg.ShowDialog();
     }
 
     private string BuildDeleteImpactSummary(ParaItem item)

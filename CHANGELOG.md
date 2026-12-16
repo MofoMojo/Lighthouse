@@ -7,6 +7,7 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [1.0.2] — 2026-12-16
 
 ### Added
+- **Multiple Titled Markdown Notes on PARA Projects & Areas (`＋ Note`)**: Added a **`＋ Note`** button under **Emails, Links & Attachments** on PARA cards to create multiple titled `.md` notes inside `_attachments/`, and clicking any **`📝 <Note>`** pill opens a themed inline Markdown editor/viewer (with **Save**, **VS Code**, and **Delete** with Undo).
 - **`Ongoing` Badge for Undated PARA Projects**: Projects without a target due date now display a **`📅 Ongoing`** pill in the left-hand PARA Explorer list.
 - **Visible App Version Indicator**: Added the running `v<version>` label next to the **Lighthouse** wordmark in the top bar and at the bottom of the **`☰` menu**.
 
