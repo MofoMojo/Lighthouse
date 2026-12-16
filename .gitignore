@@ -12,6 +12,7 @@ bld/
 [Ll]ogs/
 dist/
 publish/
+chat-history/
 
 ## Visual Studio / Rider / VS Code
 .vs/
