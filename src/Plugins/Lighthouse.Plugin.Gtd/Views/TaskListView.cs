@@ -273,8 +273,7 @@ public sealed class TaskListView : UserControl
                 {
                     promoteRow.Children.Add(UiKit.SecondaryButton("📁 Promote to Project", (_, _) =>
                     {
-                        _host.Vault.CreateProject(task.Title);
-                        _host.Vault.DeleteTask(task);
+                        UiKit.ShowPromoteTaskToProjectDialog(task, _host);
                     }, new Thickness(0, 0, 6, 0)));
                 }
                 promoteRow.Children.Add(UiKit.SecondaryButton("→ Move to Next Actions", (_, _) =>

@@ -681,7 +681,13 @@ public sealed class VaultService : IDisposable
         RefreshIndex();
     }
 
-    public ParaItem CreateProject(string title, string? areaSlug = null, DateOnly? dueDate = null, string? outcome = null, string? firstNextAction = null)
+    public ParaItem CreateProject(
+        string title,
+        string? areaSlug = null,
+        DateOnly? dueDate = null,
+        string? outcome = null,
+        string? firstNextAction = null,
+        string? overview = null)
     {
         var slug = EnsureUniqueFolderSlug(Path.Combine(ActiveVault.RootPath, "10_Projects"), MarkdownParser.Slugify(title));
         var folder = Path.Combine(ActiveVault.RootPath, "10_Projects", slug);
@@ -703,7 +709,7 @@ public sealed class VaultService : IDisposable
             : $"- [ ] {firstNextAction.Trim()}\n";
 
         var body =
-            "## Overview & Purpose\n\n" +
+            $"## Overview & Purpose\n{(string.IsNullOrWhiteSpace(overview) ? "" : overview.Trim() + "\n")}\n" +
             $"## Outcome Vision\n{(string.IsNullOrWhiteSpace(outcome) ? "" : outcome.Trim() + "\n")}\n" +
             "## Status Updates\n\n" +
             $"## Next Actions\n{nextActionLine}\n" +
@@ -719,6 +725,32 @@ public sealed class VaultService : IDisposable
         var snap = RefreshIndex();
         _eventBus.PublishToast($"Created project: {title.Trim()}");
         return snap.Projects.First(p => p.Slug == slug);
+    }
+
+    public ParaItem PromoteTaskToProject(
+        GtdTask task,
+        string projectTitle,
+        string? overview = null,
+        string? outcome = null,
+        string? areaSlug = null,
+        DateOnly? dueDate = null,
+        string? firstNextAction = null)
+    {
+        var created = CreateProject(
+            projectTitle,
+            areaSlug: areaSlug,
+            dueDate: dueDate,
+            outcome: outcome,
+            firstNextAction: firstNextAction,
+            overview: overview);
+
+        foreach (var link in task.Links.Where(l => !string.IsNullOrWhiteSpace(l.Target)))
+            AppendNoteLink(created.FilePath, link);
+
+        DeleteTask(task);
+        var snap = RefreshIndex();
+        _eventBus.PublishToast($"Promoted to project: {created.Title}");
+        return snap.Projects.FirstOrDefault(p => p.Slug == created.Slug) ?? created;
     }
 
     public ParaItem CreateArea(string title, string? standards = null)

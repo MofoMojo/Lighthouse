@@ -513,9 +513,21 @@ public static class UiKit
         linksSection.Children.Add(linksScroll);
         sp.Children.Add(linksSection);
 
-        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        btnRow.Children.Add(SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
-        btnRow.Children.Add(PrimaryButton("💾 Save Task", (_, _) =>
+        var btnRow = new DockPanel();
+        if (host.IsPluginEnabled("lighthouse.plugin.para"))
+        {
+            var promoteBtn = SecondaryButton("📁 Promote to Project…", (_, _) =>
+            {
+                dlg?.Close();
+                ShowPromoteTaskToProjectDialog(task, host, onMutated);
+            });
+            DockPanel.SetDock(promoteBtn, Dock.Left);
+            btnRow.Children.Add(promoteBtn);
+        }
+
+        var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        rightBtns.Children.Add(SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        rightBtns.Children.Add(PrimaryButton("💾 Save Task", (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(titleBox.Text))
                 task.Title = titleBox.Text.Trim();
@@ -566,9 +578,102 @@ public static class UiKit
             onMutated?.Invoke();
             dlg?.Close();
         }));
+        btnRow.Children.Add(rightBtns);
         sp.Children.Add(btnRow);
 
         dlg = ThemedDialog.CreateModal(Application.Current?.MainWindow, "Edit Task", sp, width: 520);
+        dlg.Loaded += (_, _) => titleBox.Focus();
+        dlg.ShowDialog();
+    }
+
+    public static void ShowPromoteTaskToProjectDialog(GtdTask task, IPluginHost host, Action? onMutated = null)
+    {
+        Window? dlg = null;
+        var sp = new StackPanel();
+
+        var titleBox = StyledTextBox("Project title...", 220);
+        titleBox.Text = task.Title;
+        var fTitle = LabeledField("Project Title", titleBox);
+        fTitle.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(fTitle);
+
+        var metaGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var dueDock = new DockPanel();
+        var duePicker = new DatePicker { SelectedDate = task.DueDate?.ToDateTime(TimeOnly.MinValue), VerticalContentAlignment = VerticalAlignment.Center };
+        var clearDue = SecondaryButton("✕", (_, _) => duePicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+        clearDue.Padding = new Thickness(6, 3, 6, 3);
+        DockPanel.SetDock(clearDue, Dock.Right);
+        dueDock.Children.Add(clearDue);
+        dueDock.Children.Add(duePicker);
+        var fDue = LabeledField("Target Due Date", dueDock);
+        Grid.SetColumn(fDue, 0);
+        metaGrid.Children.Add(fDue);
+
+        var areaCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
+        areaCombo.Items.Add(new ComboBoxItem { Content = "(No Area)", Tag = "" });
+        areaCombo.SelectedIndex = 0;
+        foreach (var a in host.Vault.CurrentSnapshot.Areas)
+        {
+            var cbi = new ComboBoxItem { Content = a.Title, Tag = a.Slug };
+            areaCombo.Items.Add(cbi);
+            if (!string.IsNullOrWhiteSpace(task.AreaSlug) && string.Equals(a.Slug, task.AreaSlug, StringComparison.OrdinalIgnoreCase))
+                areaCombo.SelectedItem = cbi;
+        }
+        var fArea = LabeledField("Parent Area", areaCombo);
+        Grid.SetColumn(fArea, 2);
+        metaGrid.Children.Add(fArea);
+        sp.Children.Add(metaGrid);
+
+        var overviewBox = StyledTextBox("Background, need, or goal for this project...", 220);
+        overviewBox.Text = task.Details ?? string.Empty;
+        overviewBox.AcceptsReturn = true;
+        overviewBox.TextWrapping = TextWrapping.Wrap;
+        overviewBox.Height = 68;
+        overviewBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        overviewBox.VerticalContentAlignment = VerticalAlignment.Top;
+        var fOv = LabeledField("Overview & Purpose", overviewBox);
+        fOv.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(fOv);
+
+        var outcomeBox = StyledTextBox("How will you know this project is finished?", 220);
+        var fOut = LabeledField("Outcome Vision (optional)", outcomeBox);
+        fOut.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(fOut);
+
+        var firstActionBox = StyledTextBox("e.g. Draft initial outline @computer", 220);
+        var fFirst = LabeledField("First Next Action (optional)", firstActionBox);
+        fFirst.Margin = new Thickness(0, 0, 0, 14);
+        sp.Children.Add(fFirst);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        row.Children.Add(SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        row.Children.Add(PrimaryButton("📁 Create Project", (_, _) =>
+        {
+            var title = titleBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(title)) return;
+            DateOnly? due = duePicker.SelectedDate.HasValue ? DateOnly.FromDateTime(duePicker.SelectedDate.Value) : null;
+            var areaSlug = (areaCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+
+            var proj = host.Vault.PromoteTaskToProject(
+                task,
+                title,
+                overview: overviewBox.Text,
+                outcome: outcomeBox.Text,
+                areaSlug: string.IsNullOrWhiteSpace(areaSlug) ? null : areaSlug,
+                dueDate: due,
+                firstNextAction: firstActionBox.Text);
+
+            onMutated?.Invoke();
+            dlg?.Close();
+            host.NavigateTo("para.explorer", proj.Slug);
+        }));
+        sp.Children.Add(row);
+
+        dlg = ThemedDialog.CreateModal(Application.Current?.MainWindow, "Promote Task to Project", sp, width: 520);
         dlg.Loaded += (_, _) => titleBox.Focus();
         dlg.ShowDialog();
     }

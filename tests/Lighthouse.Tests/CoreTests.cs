@@ -440,6 +440,44 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void VaultService_PromoteTaskToProject_TransfersDetailsDueAreaLinksAndDeletesTask()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-promote.json");
+        var vaultPath = Path.Combine(_tempRoot, "PromoteVault");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        vault.AddVault("Work", vaultPath);
+
+        var area = vault.CreateArea("Engineering");
+        var task = new GtdTask
+        {
+            Title = "Migrate Auth Service",
+            Details = "Current tokens expire inconsistently.",
+            DueDate = new DateOnly(2026, 12, 31),
+            Links = new List<LinkRef> { new() { Label = "Spec", Target = "https://example.com/spec", Kind = LinkKind.Web } }
+        };
+        vault.AddTaskToList(GtdListKind.NextAction, task);
+        var savedTask = vault.CurrentSnapshot.AllTasks.Single(t => t.Title == "Migrate Auth Service");
+
+        var project = vault.PromoteTaskToProject(
+            savedTask,
+            savedTask.Title,
+            overview: savedTask.Details,
+            outcome: "Zero auth errors",
+            areaSlug: area.Slug,
+            dueDate: savedTask.DueDate,
+            firstNextAction: "Audit token TTL");
+
+        Assert.Equal("Migrate Auth Service", project.Title);
+        Assert.Equal("Current tokens expire inconsistently.", project.Overview);
+        Assert.Equal("Zero auth errors", project.Outcome);
+        Assert.Equal(area.Slug, project.AreaSlug);
+        Assert.Equal(new DateOnly(2026, 12, 31), project.DueDate);
+        Assert.Single(project.Tasks);
+        Assert.DoesNotContain(vault.CurrentSnapshot.AllTasks, t => t.Title == "Migrate Auth Service");
+        Assert.Contains("https://example.com/spec", File.ReadAllText(project.FilePath));
+    }
+
+    [Fact]
     public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
     {
         var settingsPath = Path.Combine(_tempRoot, "settings-details.json");
