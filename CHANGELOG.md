@@ -11,6 +11,7 @@ All notable changes to **Lighthouse** are documented in this file.
 - **Rendered Markdown Preview with `Markdig` (`MarkdownRenderer`)**: Added `Markdig`-powered Markdown rendering (headings, bold/italic/strikethrough, tables, task lists, code blocks, blockquotes, and clickable links) with a **`👁 Preview` / `✎ Edit`** toggle on PARA **Notes**, **Overview & Purpose**, **Outcome Vision**, **Status**, and **Resource Notes** (populated notes/fields open in Preview by default without losing unsaved edits on toggle).
 
 ### Fixed
+- **App Launcher Icon Extraction (`LauncherIconCache`)**: Replaced `ExtractAssociatedIcon(string)` with `SHGetFileInfo` (`SHGFI_ICON | SHGFI_LARGEICON`) plus quote-stripping and `PATH` resolution so `.exe`, `.lnk`, and bare command names reliably display their native Windows icons.
 - **Detached Updater Helper & Explicit Vault Mutex Release**: Updated [GitHubReleaseUpdater.cs](I:/Repos/Lighthouse/src/Lighthouse.Core/Updates/GitHubReleaseUpdater.cs) to launch the update helper with `UseShellExecute = true` from `%TEMP%` (with handle-release delay and `%TEMP%\lighthouse-last-update.log`), and disposed `VaultService` on `Application.Exit` in [App.xaml.cs](I:/Repos/Lighthouse/src/Lighthouse.App/App.xaml.cs) so `Lighthouse.exe` relaunches cleanly after upgrading.
 
 ### Changed
