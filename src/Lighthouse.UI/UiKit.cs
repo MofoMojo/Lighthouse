@@ -232,6 +232,18 @@ public static class UiKit
             meta.Children.Add(Pill("⚡ " + task.Energy, "#F1F5F9", "#475569"));
         if (!string.IsNullOrWhiteSpace(task.Recurrence))
             meta.Children.Add(Pill("🔁 " + task.Recurrence, "#E0F2FE", "#075985"));
+        if (task.PercentComplete.HasValue)
+        {
+            var p = Math.Clamp(task.PercentComplete.Value, 0, 100);
+            var (pBg, pFg) = p >= 100
+                ? ("#DCFCE7", "#166534")
+                : p >= 50
+                    ? ("#E0F2FE", "#0369A1")
+                    : p > 0
+                        ? ("#EEF2FF", "#4338CA")
+                        : ("#F1F5F9", "#475569");
+            meta.Children.Add(Pill($"📊 {p}%", pBg, pFg));
+        }
         if (task.IsCompleted && task.DoneDate.HasValue)
             meta.Children.Add(Pill("✓ Done " + task.DoneDate.Value.ToString("yyyy-MM-dd"), "#DCFCE7", "#166534"));
 
@@ -374,11 +386,13 @@ public static class UiKit
         metaGrid.Children.Add(fEnergy);
         sp.Children.Add(metaGrid);
 
-        // Row 3: Waiting On + Recurrence
+        // Row 3: Waiting On + Recurrence + % Complete
         var extraGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
-        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        extraGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
 
         var waitingBox = StyledTextBox("Person's name (if delegated)...", 120);
         waitingBox.Text = task.WaitingFor ?? string.Empty;
@@ -392,6 +406,13 @@ public static class UiKit
         var fRec = LabeledField("Repeats", recCombo);
         Grid.SetColumn(fRec, 2);
         extraGrid.Children.Add(fRec);
+
+        var pctCombo = new ComboBox { IsEditable = true, Padding = new Thickness(6, 4, 6, 4) };
+        foreach (var p in new[] { "", "0%", "25%", "50%", "75%", "100%" }) pctCombo.Items.Add(p);
+        pctCombo.Text = task.PercentComplete.HasValue ? $"{Math.Clamp(task.PercentComplete.Value, 0, 100)}%" : string.Empty;
+        var fPct = LabeledField("Progress %", pctCombo);
+        Grid.SetColumn(fPct, 4);
+        extraGrid.Children.Add(fPct);
         sp.Children.Add(extraGrid);
 
         // Optional PARA Assignment (Area or Project) when PARA plugin is enabled
@@ -506,6 +527,11 @@ public static class UiKit
             task.Energy = string.IsNullOrWhiteSpace(energyCombo.SelectedItem?.ToString()) ? null : energyCombo.SelectedItem?.ToString();
             task.WaitingFor = string.IsNullOrWhiteSpace(waitingBox.Text) ? null : waitingBox.Text.Trim();
             task.Recurrence = string.IsNullOrWhiteSpace(recCombo.SelectedItem?.ToString()) ? null : recCombo.SelectedItem?.ToString();
+            var pctRaw = pctCombo.Text.Trim().TrimEnd('%').Trim();
+            if (string.IsNullOrEmpty(pctRaw))
+                task.PercentComplete = null;
+            else if (int.TryParse(pctRaw, out var pctParsed))
+                task.PercentComplete = Math.Clamp(pctParsed, 0, 100);
 
             task.Links = linkRows
                 .Where(r => !string.IsNullOrWhiteSpace(r.UrlBox.Text))
@@ -585,4 +611,126 @@ public static class UiKit
 
         return tb;
     }
+
+    public static Button OverflowButton(Action<Button> onOpen, string toolTip = "More actions", Thickness? margin = null)
+    {
+        Button? btn = null;
+        btn = SecondaryButton("⋯", (_, _) => onOpen(btn!), margin);
+        btn.ToolTip = toolTip;
+        btn.FontWeight = FontWeights.Bold;
+        return btn;
+    }
 }
+
+/// <summary>
+/// Lightweight themed pull-out menu anchored to a button or UIElement, matching the shell's ☰ menu aesthetic.
+/// </summary>
+public sealed class ThemedOverflowMenu
+{
+    private readonly StackPanel _panel;
+    private Popup? _popup;
+
+    public ThemedOverflowMenu(double width = 230)
+    {
+        _panel = new StackPanel { Width = width };
+    }
+
+    public ThemedOverflowMenu AddHeader(string text)
+    {
+        var tb = new TextBlock
+        {
+            Text = text,
+            FontSize = 10.5,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(8, 6, 8, 3)
+        };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        _panel.Children.Add(tb);
+        return this;
+    }
+
+    public ThemedOverflowMenu AddDivider()
+    {
+        var d = new Border { Height = 1, Margin = new Thickness(4, 5, 4, 4) };
+        d.SetResourceReference(Border.BackgroundProperty, "BorderBrush");
+        _panel.Children.Add(d);
+        return this;
+    }
+
+    public ThemedOverflowMenu AddItem(string label, Action onClick, bool isSelected = false, bool isDanger = false)
+    {
+        var tb = new TextBlock
+        {
+            Text = label,
+            FontSize = 12.5,
+            FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (isDanger)
+            tb.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
+        else
+            tb.SetResourceReference(TextBlock.ForegroundProperty, isSelected ? "AccentBrush" : "TextPrimaryBrush");
+
+        var btn = new Button
+        {
+            Content = tb,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(10, 6, 10, 6),
+            Margin = new Thickness(0, 1, 0, 1),
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        btn.Click += (_, _) =>
+        {
+            Close();
+            onClick();
+        };
+        _panel.Children.Add(btn);
+        return this;
+    }
+
+    public ThemedOverflowMenu AddCustom(UIElement element)
+    {
+        _panel.Children.Add(element);
+        return this;
+    }
+
+    public void Close()
+    {
+        if (_popup != null) _popup.IsOpen = false;
+    }
+
+    public void Show(UIElement anchor)
+    {
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(7),
+            Margin = new Thickness(6),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 16,
+                ShadowDepth = 4,
+                Opacity = 0.28,
+                Color = Colors.Black
+            },
+            Child = _panel
+        };
+        border.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+
+        _popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            Child = border
+        };
+        _popup.IsOpen = true;
+    }
+}
+

@@ -39,9 +39,17 @@ public sealed class BookmarksView : UserControl
         var headerRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         headerRight.Children.Add(_searchBox);
         headerRight.Children.Add(UiKit.PrimaryButton("＋ Link", (_, _) => ShowAddBookmarkDialog(GetFocusedFolder().FullPath), new Thickness(8, 0, 0, 0)));
-        headerRight.Children.Add(UiKit.SecondaryButton("＋ Folder", (_, _) => PromptNewFolder(GetFocusedFolder().FullPath), new Thickness(6, 0, 0, 0)));
-        headerRight.Children.Add(UiKit.SecondaryButton("⬇ Import", (_, _) => ShowImportDialog(), new Thickness(6, 0, 0, 0)));
-        headerRight.Children.Add(UiKit.SecondaryButton("⬆ Export", (_, _) => ShowExportDialog(), new Thickness(6, 0, 0, 0)));
+        headerRight.Children.Add(UiKit.OverflowButton(btn =>
+        {
+            new ThemedOverflowMenu(210)
+                .AddHeader("BOOKMARKS")
+                .AddItem("📁  New Folder…", () => PromptNewFolder(GetFocusedFolder().FullPath))
+                .AddDivider()
+                .AddHeader("BROWSER SYNC")
+                .AddItem("⬇  Import Bookmarks…", ShowImportDialog)
+                .AddItem("⬆  Export Bookmarks…", ShowExportDialog)
+                .Show(btn);
+        }, "Folder & Import/Export options", new Thickness(6, 0, 0, 0)));
 
         var header = UiKit.PageHeader(
             "Bookmarks",
@@ -237,79 +245,79 @@ public sealed class BookmarksView : UserControl
     {
         _globalViewBar.Children.Clear();
 
-        var collapseAllBtn = UiKit.SecondaryButton("▸ Collapse All", (_, _) =>
+        var modeSummary = _globalViewMode switch
         {
-            BookmarkStore.SetAllFoldersCollapsed(_rootFolder, collapsed: true);
-            _host.Vault.RefreshIndex();
-            _host.ShowToast("Collapsed all bookmark folders");
-        }, new Thickness(0, 0, 4, 0));
-        collapseAllBtn.Padding = new Thickness(8, 4, 8, 4);
-        collapseAllBtn.FontSize = 11.5;
-        _globalViewBar.Children.Add(collapseAllBtn);
-
-        var expandAllBtn = UiKit.SecondaryButton("▾ Expand All", (_, _) =>
-        {
-            BookmarkStore.SetAllFoldersCollapsed(_rootFolder, collapsed: false);
-            _host.Vault.RefreshIndex();
-            _host.ShowToast("Expanded all bookmark folders");
-        }, new Thickness(0, 0, 12, 0));
-        expandAllBtn.Padding = new Thickness(8, 4, 8, 4);
-        expandAllBtn.FontSize = 11.5;
-        _globalViewBar.Children.Add(expandAllBtn);
-
-        // Board Columns Picker (Auto, 1..6)
-        var colLbl = new TextBlock
-        {
-            Text = "Columns:",
-            FontSize = 11.5,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 5, 0)
+            "grid" => "Grid",
+            "list" => "List",
+            _ => "Per-Folder"
         };
-        colLbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-        _globalViewBar.Children.Add(colLbl);
+        var colSummary = _rootFolder.BoardColumns <= 0 ? "Auto" : $"{_rootFolder.BoardColumns} col";
 
-        var colCombo = new ComboBox
+        Button? layoutBtn = null;
+        layoutBtn = UiKit.SecondaryButton($"⚙ Layout: {modeSummary} · {colSummary} ▾", (_, _) =>
         {
-            Width = 74,
-            Padding = new Thickness(6, 3, 6, 3),
-            FontSize = 11.5,
-            Margin = new Thickness(0, 0, 12, 0),
-            ToolTip = "Number of capsule columns across the board (Auto adapts to window width)"
-        };
-        colCombo.Items.Add(new ComboBoxItem { Content = "Auto", Tag = 0 });
-        for (var i = 1; i <= 6; i++)
-            colCombo.Items.Add(new ComboBoxItem { Content = i.ToString(), Tag = i });
-        colCombo.SelectedIndex = Math.Clamp(_rootFolder.BoardColumns, 0, 6);
-        colCombo.SelectionChanged += (_, _) =>
-        {
-            if (colCombo.SelectedItem is ComboBoxItem cbi && cbi.Tag is int cols && cols != _rootFolder.BoardColumns)
+            var menu = new ThemedOverflowMenu(248);
+            menu.AddHeader("FOLDERS")
+                .AddItem("▸  Collapse All Folders", () =>
+                {
+                    BookmarkStore.SetAllFoldersCollapsed(_rootFolder, collapsed: true);
+                    _host.Vault.RefreshIndex();
+                    _host.ShowToast("Collapsed all bookmark folders");
+                })
+                .AddItem("▾  Expand All Folders", () =>
+                {
+                    BookmarkStore.SetAllFoldersCollapsed(_rootFolder, collapsed: false);
+                    _host.Vault.RefreshIndex();
+                    _host.ShowToast("Expanded all bookmark folders");
+                })
+                .AddDivider()
+                .AddHeader("VIEW MODE");
+
+            var modes = new (string Id, string Label)[]
             {
-                _rootFolder.BoardColumns = cols;
-                BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, boardColumns: cols);
-                RenderBoard();
+                ("grid", "⊞  All Grid"),
+                ("list", "☰  All List"),
+                ("auto", "⚙  Per-Folder")
+            };
+            foreach (var (id, label) in modes)
+            {
+                var capId = id;
+                var active = _globalViewMode == id;
+                menu.AddItem(active ? $"✓  {label}" : $"     {label}", () => SetGlobalViewMode(capId), isSelected: active);
             }
-        };
-        _globalViewBar.Children.Add(colCombo);
 
-        var modes = new (string Id, string Label, string Tip)[]
-        {
-            ("grid", "⊞ All Grid", "Show all capsules as Icon Grids"),
-            ("list", "☰ All List", "Show all capsules as Compact Lists"),
-            ("auto", "⚙ Per-Folder", "Use each capsule's saved Grid/List preference")
-        };
-
-        foreach (var (id, label, tip) in modes)
-        {
-            var active = _globalViewMode == id;
-            var capId = id;
-            var btn = active
-                ? UiKit.PrimaryButton(label, (_, _) => SetGlobalViewMode(capId), new Thickness(4, 0, 0, 0))
-                : UiKit.SecondaryButton(label, (_, _) => SetGlobalViewMode(capId), new Thickness(4, 0, 0, 0));
-            btn.Padding = new Thickness(9, 4, 9, 4);
-            btn.FontSize = 11.5;
-            btn.ToolTip = tip;
-            _globalViewBar.Children.Add(btn);
-        }
+            menu.AddDivider().AddHeader("BOARD COLUMNS");
+            var colWrap = new WrapPanel { Margin = new Thickness(8, 2, 8, 6) };
+            for (var i = 0; i <= 6; i++)
+            {
+                var cols = i;
+                var active = _rootFolder.BoardColumns == cols;
+                var pill = active
+                    ? UiKit.PrimaryButton(cols == 0 ? "Auto" : cols.ToString(), (_, _) =>
+                    {
+                        menu.Close();
+                        _rootFolder.BoardColumns = cols;
+                        BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, boardColumns: cols);
+                        RenderBoard();
+                    }, new Thickness(0, 0, 4, 4))
+                    : UiKit.SecondaryButton(cols == 0 ? "Auto" : cols.ToString(), (_, _) =>
+                    {
+                        menu.Close();
+                        _rootFolder.BoardColumns = cols;
+                        BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, boardColumns: cols);
+                        RenderBoard();
+                    }, new Thickness(0, 0, 4, 4));
+                pill.Padding = new Thickness(8, 3, 8, 3);
+                pill.FontSize = 11.5;
+                colWrap.Children.Add(pill);
+            }
+            menu.AddCustom(colWrap);
+            menu.Show(layoutBtn!);
+        });
+        layoutBtn.Padding = new Thickness(10, 4, 10, 4);
+        layoutBtn.FontSize = 11.5;
+        layoutBtn.ToolTip = "Board layout, columns, view mode & collapse/expand all";
+        _globalViewBar.Children.Add(layoutBtn);
     }
 
     private void SetGlobalViewMode(string mode)
@@ -419,131 +427,190 @@ public sealed class BookmarksView : UserControl
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         controls.Children.Add(MiniHeaderBtn("＋", "Add bookmark to this folder", (_, _) => ShowAddBookmarkDialog(folder.FullPath)));
 
-        controls.Children.Add(MiniHeaderBtn(effectiveList ? "⊞" : "☰", effectiveList ? "Switch this capsule to Icon Grid" : "Switch this capsule to Compact List", (_, _) =>
+        Button? moreBtn = null;
+        moreBtn = MiniHeaderBtn("⋯", "Capsule display, layout & folder options", (_, _) =>
         {
-            if (_globalViewMode != "auto")
-            {
-                _globalViewMode = "auto";
-                BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, globalViewMode: "auto");
-            }
-            BookmarkStore.SetFolderMetadata(folder.FullPath, viewMode: effectiveList ? "grid" : "list");
-            _host.Vault.RefreshIndex();
-        }));
-
-        // Cycle capsule board-column span: 1x -> 2x -> 3x -> 1x
-        controls.Children.Add(MiniHeaderBtn($"↔{folder.ColumnSpan}×", "Click to cycle how many board columns this capsule spans (1× / 2× / 3×)", (_, _) =>
-        {
-            var nextSpan = folder.ColumnSpan >= 3 ? 1 : folder.ColumnSpan + 1;
-            BookmarkStore.SetFolderMetadata(folder.FullPath, columnSpan: nextSpan);
-            _host.Vault.RefreshIndex();
-        }));
-
-        // Cycle capsule inner columns: Auto -> 2 -> 3 -> 4 -> 5 -> 6 -> Auto
-        var innerLabel = folder.InnerColumns <= 0 ? "▦A" : $"▦{folder.InnerColumns}";
-        controls.Children.Add(MiniHeaderBtn(innerLabel, "Click to cycle columns inside this capsule (Auto / 2–6)", (_, _) =>
-        {
-            var nextInner = folder.InnerColumns switch
-            {
-                0 => 2,
-                >= 6 => 0,
-                _ => folder.InnerColumns + 1
-            };
-            BookmarkStore.SetFolderMetadata(folder.FullPath, innerColumns: nextInner);
-            _host.Vault.RefreshIndex();
-        }));
-
-        Button? colorBtn = null;
-        colorBtn = MiniHeaderBtn("🎨", "Color-code capsule border", (_, _) =>
-        {
-            var currentHex = folder.BorderColorHex ?? "#6366F1";
-            ColorPickerPopup.Show(colorBtn!, currentHex, newHex =>
-            {
-                BookmarkStore.SetFolderMetadata(folder.FullPath, borderColorHex: newHex);
-                Reload();
-            });
-        });
-        controls.Children.Add(colorBtn);
-
-        controls.Children.Add(MiniHeaderBtn("📁", "Create nested subfolder", (_, _) => PromptNewFolder(folder.FullPath)));
-
-        if (!isRoot)
-        {
-            // If this folder is nested inside another folder (parent != root), offer 1-click "↖ Move Up"
-            var parentDir = Path.GetDirectoryName(folder.FullPath);
-            if (!string.IsNullOrEmpty(parentDir) && !parentDir.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase))
-            {
-                var grandParent = Path.GetDirectoryName(parentDir);
-                if (!string.IsNullOrEmpty(grandParent))
-                {
-                    controls.Children.Add(MiniHeaderBtn("↖", "Move this folder up one level", (_, _) =>
+            var menu = new ThemedOverflowMenu(248);
+            menu.AddHeader("DISPLAY")
+                .AddItem(
+                    effectiveList ? "⊞  Switch to Icon Grid" : "☰  Switch to Compact List",
+                    () =>
                     {
-                        var moved = BookmarkStore.MoveFolder(folder.FullPath, grandParent);
-                        if (moved != null)
+                        if (_globalViewMode != "auto")
                         {
-                            if (_focusedFolderPath?.Equals(folder.FullPath, StringComparison.OrdinalIgnoreCase) == true)
-                                _focusedFolderPath = moved;
-                            _host.Vault.RefreshIndex();
-                            _host.ShowToast($"Moved \"{folder.Name}\" up one level");
+                            _globalViewMode = "auto";
+                            BookmarkStore.SetFolderMetadata(_rootFolder.FullPath, globalViewMode: "auto");
                         }
-                    }));
-                }
-            }
-
-            controls.Children.Add(MiniHeaderBtn("✎", "Rename folder", (_, _) =>
-            {
-                var next = ThemedDialog.Prompt(
-                    Window.GetWindow(this),
-                    "Rename Bookmark Folder",
-                    "New folder name",
-                    initialValue: folder.Name,
-                    placeholder: "Folder name...",
-                    confirmLabel: "Rename");
-                if (!string.IsNullOrWhiteSpace(next) && !next.Equals(folder.Name, StringComparison.OrdinalIgnoreCase))
+                        BookmarkStore.SetFolderMetadata(folder.FullPath, viewMode: effectiveList ? "grid" : "list");
+                        _host.Vault.RefreshIndex();
+                    })
+                .AddItem("🎨  Color-code Border…", () =>
                 {
-                    BookmarkStore.RenameFolder(folder.FullPath, next);
-                    _host.Vault.RefreshIndex();
-                    _host.ShowToast($"Renamed folder to: {next}");
-                }
-            }));
-
-            controls.Children.Add(MiniHeaderBtn("✕", "Delete folder", (_, _) =>
-            {
-                var subCount = folder.EnumerateAllFolders().Count() - 1;
-                var msgLines = new List<string> { $"Permanently delete bookmark folder \"{folder.Name}\"?" };
-                if (folder.TotalLinkCount > 0 || subCount > 0)
-                {
-                    msgLines.Add(string.Empty);
-                    msgLines.Add("This will permanently remove:");
-                    if (folder.TotalLinkCount > 0)
-                        msgLines.Add($"• {folder.TotalLinkCount} bookmark link(s)");
-                    if (subCount > 0)
+                    var currentHex = folder.BorderColorHex ?? "#6366F1";
+                    ColorPickerPopup.Show(moreBtn!, currentHex, newHex =>
                     {
-                        var subNames = string.Join(", ", folder.Subfolders.Take(4).Select(s => s.Name));
-                        if (folder.Subfolders.Count > 4) subNames += $", +{folder.Subfolders.Count - 4} more";
-                        msgLines.Add($"• {subCount} nested subfolder(s) ({subNames})");
+                        BookmarkStore.SetFolderMetadata(folder.FullPath, borderColorHex: newHex);
+                        Reload();
+                    });
+                });
+
+            // Board Column Span pills (1x, 2x, 3x)
+            var spanLbl = new TextBlock
+            {
+                Text = "Board Span",
+                FontSize = 11,
+                Margin = new Thickness(10, 4, 10, 2)
+            };
+            spanLbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            menu.AddCustom(spanLbl);
+
+            var spanRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 10, 4) };
+            for (var spIdx = 1; spIdx <= 3; spIdx++)
+            {
+                var spVal = spIdx;
+                var active = folder.ColumnSpan == spVal;
+                var pill = active
+                    ? UiKit.PrimaryButton($"{spVal}×", (_, _) =>
+                    {
+                        menu.Close();
+                        BookmarkStore.SetFolderMetadata(folder.FullPath, columnSpan: spVal);
+                        _host.Vault.RefreshIndex();
+                    }, new Thickness(0, 0, 4, 0))
+                    : UiKit.SecondaryButton($"{spVal}×", (_, _) =>
+                    {
+                        menu.Close();
+                        BookmarkStore.SetFolderMetadata(folder.FullPath, columnSpan: spVal);
+                        _host.Vault.RefreshIndex();
+                    }, new Thickness(0, 0, 4, 0));
+                pill.Padding = new Thickness(8, 2, 8, 2);
+                pill.FontSize = 11;
+                spanRow.Children.Add(pill);
+            }
+            menu.AddCustom(spanRow);
+
+            // Inner Columns pills (Auto, 2..6)
+            var innerLbl = new TextBlock
+            {
+                Text = "Inner Columns",
+                FontSize = 11,
+                Margin = new Thickness(10, 2, 10, 2)
+            };
+            innerLbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            menu.AddCustom(innerLbl);
+
+            var innerRow = new WrapPanel { Margin = new Thickness(10, 0, 10, 6) };
+            foreach (var ic in new[] { 0, 2, 3, 4, 5, 6 })
+            {
+                var icVal = ic;
+                var active = folder.InnerColumns == icVal;
+                var lbl = icVal == 0 ? "Auto" : icVal.ToString();
+                var pill = active
+                    ? UiKit.PrimaryButton(lbl, (_, _) =>
+                    {
+                        menu.Close();
+                        BookmarkStore.SetFolderMetadata(folder.FullPath, innerColumns: icVal);
+                        _host.Vault.RefreshIndex();
+                    }, new Thickness(0, 0, 4, 4))
+                    : UiKit.SecondaryButton(lbl, (_, _) =>
+                    {
+                        menu.Close();
+                        BookmarkStore.SetFolderMetadata(folder.FullPath, innerColumns: icVal);
+                        _host.Vault.RefreshIndex();
+                    }, new Thickness(0, 0, 4, 4));
+                pill.Padding = new Thickness(7, 2, 7, 2);
+                pill.FontSize = 11;
+                innerRow.Children.Add(pill);
+            }
+            menu.AddCustom(innerRow);
+
+            menu.AddDivider().AddHeader("FOLDER")
+                .AddItem("📁  New Subfolder…", () => PromptNewFolder(folder.FullPath));
+
+            if (!isRoot)
+            {
+                var parentDir = Path.GetDirectoryName(folder.FullPath);
+                if (!string.IsNullOrEmpty(parentDir) && !parentDir.Equals(_rootFolder.FullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    var grandParent = Path.GetDirectoryName(parentDir);
+                    if (!string.IsNullOrEmpty(grandParent))
+                    {
+                        menu.AddItem("↖  Move Up One Level", () =>
+                        {
+                            var moved = BookmarkStore.MoveFolder(folder.FullPath, grandParent);
+                            if (moved != null)
+                            {
+                                if (_focusedFolderPath?.Equals(folder.FullPath, StringComparison.OrdinalIgnoreCase) == true)
+                                    _focusedFolderPath = moved;
+                                _host.Vault.RefreshIndex();
+                                _host.ShowToast($"Moved \"{folder.Name}\" up one level");
+                            }
+                        });
                     }
                 }
-                if (ThemedDialog.Confirm(
-                    Window.GetWindow(this),
-                    "Delete Bookmark Folder",
-                    string.Join("\n", msgLines),
-                    confirmLabel: "Delete Folder",
-                    isDanger: true))
+
+                menu.AddItem("📁  Move to Folder…", () => ShowMoveFolderDialog(folder));
+
+                menu.AddItem("✎  Rename Folder…", () =>
                 {
-                    BookmarkStore.DeleteFolder(folder.FullPath);
-                    if (_focusedFolderPath?.Equals(folder.FullPath, StringComparison.OrdinalIgnoreCase) == true)
-                        _focusedFolderPath = null;
-                    _host.Vault.RefreshIndex();
-                    _host.ShowToast($"Deleted folder: {folder.Name}");
-                }
-            }));
-        }
+                    var next = ThemedDialog.Prompt(
+                        Window.GetWindow(this),
+                        "Rename Bookmark Folder",
+                        "New folder name",
+                        initialValue: folder.Name,
+                        placeholder: "Folder name...",
+                        confirmLabel: "Rename");
+                    if (!string.IsNullOrWhiteSpace(next) && !next.Equals(folder.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        BookmarkStore.RenameFolder(folder.FullPath, next);
+                        _host.Vault.RefreshIndex();
+                        _host.ShowToast($"Renamed folder to: {next}");
+                    }
+                });
+
+                menu.AddDivider();
+                menu.AddItem("🗑  Delete Folder…", () =>
+                {
+                    var subCount = folder.EnumerateAllFolders().Count() - 1;
+                    var msgLines = new List<string> { $"Permanently delete bookmark folder \"{folder.Name}\"?" };
+                    if (folder.TotalLinkCount > 0 || subCount > 0)
+                    {
+                        msgLines.Add(string.Empty);
+                        msgLines.Add("This will permanently remove:");
+                        if (folder.TotalLinkCount > 0)
+                            msgLines.Add($"• {folder.TotalLinkCount} bookmark link(s)");
+                        if (subCount > 0)
+                        {
+                            var subNames = string.Join(", ", folder.Subfolders.Take(4).Select(s => s.Name));
+                            if (folder.Subfolders.Count > 4) subNames += $", +{folder.Subfolders.Count - 4} more";
+                            msgLines.Add($"• {subCount} nested subfolder(s) ({subNames})");
+                        }
+                    }
+                    if (ThemedDialog.Confirm(
+                        Window.GetWindow(this),
+                        "Delete Bookmark Folder",
+                        string.Join("\n", msgLines),
+                        confirmLabel: "Delete Folder",
+                        isDanger: true))
+                    {
+                        BookmarkStore.DeleteFolder(folder.FullPath);
+                        if (_focusedFolderPath?.Equals(folder.FullPath, StringComparison.OrdinalIgnoreCase) == true)
+                            _focusedFolderPath = null;
+                        _host.Vault.RefreshIndex();
+                        _host.ShowToast($"Deleted folder: {folder.Name}");
+                    }
+                }, isDanger: true);
+            }
+
+            menu.Show(moreBtn!);
+        });
+        moreBtn.FontWeight = FontWeights.Bold;
+        controls.Children.Add(moreBtn);
 
         DockPanel.SetDock(controls, Dock.Right);
         hdr.Children.Add(controls);
 
         // Left side of header: Drag Handle (⋮⋮) + Collapse/Expand (▾/▸) + Color Dot + Title (+ count when collapsed)
-        var leftHeader = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var leftHeader = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
 
         var dragHandle = new TextBlock
         {
@@ -555,6 +622,7 @@ public sealed class BookmarksView : UserControl
             ToolTip = "Drag to reposition this folder capsule on the board"
         };
         dragHandle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        DockPanel.SetDock(dragHandle, Dock.Left);
         leftHeader.Children.Add(dragHandle);
 
         var collapseBtn = MiniHeaderBtn(collapsed ? "▸" : "▾", collapsed ? "Expand folder" : "Collapse folder", (_, _) =>
@@ -565,11 +633,12 @@ public sealed class BookmarksView : UserControl
         collapseBtn.Margin = new Thickness(0, 0, 4, 0);
         collapseBtn.Padding = new Thickness(4, 1, 4, 1);
         collapseBtn.FontSize = 12;
+        DockPanel.SetDock(collapseBtn, Dock.Left);
         leftHeader.Children.Add(collapseBtn);
 
-        var titleWrap = new StackPanel
+        var titleWrap = new DockPanel
         {
-            Orientation = Orientation.Horizontal,
+            LastChildFill = true,
             VerticalAlignment = VerticalAlignment.Center,
             Cursor = folder.Subfolders.Count > 0 ? Cursors.Hand : Cursors.SizeAll
         };
@@ -580,7 +649,7 @@ public sealed class BookmarksView : UserControl
         }
         if (!string.IsNullOrWhiteSpace(folder.BorderColorHex))
         {
-            titleWrap.Children.Add(new Border
+            var dot = new Border
             {
                 Width = 8,
                 Height = 8,
@@ -588,7 +657,22 @@ public sealed class BookmarksView : UserControl
                 Background = BrushFromHex(folder.BorderColorHex),
                 Margin = new Thickness(0, 0, 7, 0),
                 VerticalAlignment = VerticalAlignment.Center
-            });
+            };
+            DockPanel.SetDock(dot, Dock.Left);
+            titleWrap.Children.Add(dot);
+        }
+        if (collapsed)
+        {
+            var countTb = new TextBlock
+            {
+                Text = $" ({linksToShow.Count}{(folder.Subfolders.Count > 0 ? $" · {folder.Subfolders.Count} sub" : "")})",
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            countTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            DockPanel.SetDock(countTb, Dock.Right);
+            titleWrap.Children.Add(countTb);
         }
         var displayName = isRoot
             ? "Bookmarks Bar"
@@ -605,19 +689,6 @@ public sealed class BookmarksView : UserControl
         };
         titleTb.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
         titleWrap.Children.Add(titleTb);
-
-        if (collapsed)
-        {
-            var countTb = new TextBlock
-            {
-                Text = $" ({linksToShow.Count}{(folder.Subfolders.Count > 0 ? $" · {folder.Subfolders.Count} sub" : "")})",
-                FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 0, 0)
-            };
-            countTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-            titleWrap.Children.Add(countTb);
-        }
 
         leftHeader.Children.Add(titleWrap);
         hdr.Children.Add(leftHeader);

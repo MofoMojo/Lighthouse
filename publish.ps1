@@ -8,8 +8,9 @@
     .\publish.ps1 -DeployType Slim                       # 2. Small framework-dependent .exe
     .\publish.ps1 -DeployType Installer                  # 3. Windows Setup.exe (Inno Setup)
     .\publish.ps1 -DeployType All                        # Builds Portable + Slim + Installer
-    .\publish.ps1 -DeployType All -GitHubRelease         # Builds All + uploads built assets to GitHub Release v<ver>
-    .\publish.ps1 -DeployType Portable -GitHubRelease -Draft # Builds Portable + creates a Draft GitHub Release
+    .\publish.ps1 -DeployType All -GitHubRelease         # Builds All, commits & pushes Release v<ver>, and creates GitHub Release
+    .\publish.ps1 -DeployType Portable -GitHubRelease -Draft # Builds Portable, commits & pushes, creates Draft GitHub Release
+    .\publish.ps1 -DeployType All -CommitAndPush         # Builds All, commits & pushes Release v<ver> (no GitHub Release)
     .\publish.ps1 -DeployType Portable -Bump Minor       # Auto-bump Minor (0.1.x -> 0.2.0)
     .\publish.ps1 -VersionMode GitHeight -Bump None      # Version from Git commit count
 #>
@@ -26,6 +27,8 @@ param(
 
     [switch]$SkipTests,
     [switch]$GitHubRelease,
+    [switch]$CommitAndPush,
+    [switch]$SkipGit,
     [switch]$Draft,
     [switch]$Prerelease,
     [string]$Runtime = 'win-x64'
@@ -200,6 +203,24 @@ if ($DeployType -in @('Slim', 'All')) {
 }
 if ($DeployType -in @('Installer', 'All')) {
     Invoke-InnoInstaller -portableDir $portableDir
+}
+
+if (($CommitAndPush -or $GitHubRelease) -and -not $SkipGit) {
+    Write-Host "Committing and pushing Release v$displayVersion..." -ForegroundColor Green
+    & git -C $PSScriptRoot add -A
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $pending = & git -C $PSScriptRoot status --porcelain
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($pending) {
+        & git -C $PSScriptRoot commit -m "Release v$displayVersion"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } else {
+        Write-Host "  No working tree changes to commit." -ForegroundColor DarkGray
+    }
+
+    & git -C $PSScriptRoot push
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 if ($GitHubRelease) {

@@ -267,8 +267,8 @@ public sealed class ParaExplorerView : UserControl
         pathTb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
         sp.Children.Add(pathTb);
 
-        // Action bar on its own clean row directly beneath title & path
-        var btns = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+        // Action bar: keep 1-2 primary actions inline and tuck secondary actions into a ⋯ pull-out menu
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
 
         // Cross-plugin actions contributed by other plugins (e.g. MindMapper's "New Mind Map")
         var targetKind = item.Category switch
@@ -278,56 +278,87 @@ public sealed class ParaExplorerView : UserControl
             ParaCategory.Resources => "resource",
             _ => "archive"
         };
-        foreach (var act in _host.GetItemActions(targetKind))
+        var pluginActions = _host.GetItemActions(targetKind)
+            .Where(a => a.CanExecute == null || a.CanExecute(item))
+            .ToList();
+
+        if (pluginActions.Count > 0)
         {
-            if (act.CanExecute != null && !act.CanExecute(item)) continue;
-            btns.Children.Add(UiKit.SecondaryButton($"{act.Icon} {act.Label}", (_, _) => act.Execute(item), new Thickness(0, 0, 6, 4)));
+            var first = pluginActions[0];
+            btns.Children.Add(UiKit.SecondaryButton($"{first.Icon} {first.Label}", (_, _) => first.Execute(item), new Thickness(0, 0, 6, 0)));
         }
 
-        btns.Children.Add(UiKit.SecondaryButton("✎ Rename", (_, _) =>
-        {
-            var next = ThemedDialog.Prompt(
-                Window.GetWindow(this),
-                $"Rename {item.Category}",
-                "New name (updates title & folder/file slug)",
-                initialValue: item.Title,
-                placeholder: "Enter new name...",
-                confirmLabel: "Rename");
-            if (!string.IsNullOrWhiteSpace(next) && !next.Equals(item.Title, StringComparison.Ordinal))
-            {
-                _selected = _host.Vault.RenameParaItem(item, next);
-            }
-        }, new Thickness(0, 0, 6, 4)));
-
-        btns.Children.Add(UiKit.SecondaryButton(_editRawMarkdown ? "Visual View" : "Edit Markdown", (_, _) =>
-        {
-            _editRawMarkdown = !_editRawMarkdown;
-            RenderDetail();
-        }, new Thickness(0, 0, 6, 4)));
-
-        btns.Children.Add(UiKit.SecondaryButton("VS Code", (_, _) => _host.OpenInVsCode(item.FilePath), new Thickness(0, 0, 6, 4)));
-
         if (item.Category == ParaCategory.Archives)
-            btns.Children.Add(UiKit.PrimaryButton("♻ Restore", (_, _) => _host.Vault.RestoreItem(item), new Thickness(0, 0, 6, 4)));
-        else
-            btns.Children.Add(UiKit.SecondaryButton("🗄 Archive", (_, _) => _host.Vault.ArchiveItem(item), new Thickness(0, 0, 6, 4)));
-
-        var delBtn = UiKit.SecondaryButton("🗑 Delete", (_, _) =>
         {
-            var impact = BuildDeleteImpactSummary(item);
-            if (ThemedDialog.Confirm(
-                Window.GetWindow(this),
-                $"Delete {item.Category}",
-                impact,
-                confirmLabel: "Delete Permanently",
-                isDanger: true))
+            btns.Children.Add(UiKit.PrimaryButton("♻ Restore", (_, _) => _host.Vault.RestoreItem(item), new Thickness(0, 0, 6, 0)));
+        }
+        else
+        {
+            btns.Children.Add(UiKit.SecondaryButton(_editRawMarkdown ? "Visual View" : "Edit Markdown", (_, _) =>
             {
-                _selected = null;
-                _host.Vault.DeleteItem(item);
+                _editRawMarkdown = !_editRawMarkdown;
+                RenderDetail();
+            }, new Thickness(0, 0, 6, 0)));
+        }
+
+        btns.Children.Add(UiKit.OverflowButton(anchor =>
+        {
+            var menu = new ThemedOverflowMenu(220);
+
+            if (pluginActions.Count > 1)
+            {
+                menu.AddHeader("PLUGIN ACTIONS");
+                foreach (var act in pluginActions.Skip(1))
+                    menu.AddItem($"{act.Icon}  {act.Label}", () => act.Execute(item));
+                menu.AddDivider();
             }
-        }, new Thickness(0, 0, 0, 4));
-        delBtn.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#DC2626"));
-        btns.Children.Add(delBtn);
+
+            menu.AddHeader("ITEM");
+            if (item.Category == ParaCategory.Archives)
+            {
+                menu.AddItem(_editRawMarkdown ? "👁  Visual View" : "📝  Edit Markdown", () =>
+                {
+                    _editRawMarkdown = !_editRawMarkdown;
+                    RenderDetail();
+                });
+            }
+
+            menu.AddItem("✎  Rename…", () =>
+            {
+                var next = ThemedDialog.Prompt(
+                    Window.GetWindow(this),
+                    $"Rename {item.Category}",
+                    "New name (updates title & folder/file slug)",
+                    initialValue: item.Title,
+                    placeholder: "Enter new name...",
+                    confirmLabel: "Rename");
+                if (!string.IsNullOrWhiteSpace(next) && !next.Equals(item.Title, StringComparison.Ordinal))
+                    _selected = _host.Vault.RenameParaItem(item, next);
+            });
+
+            menu.AddItem("📝  Open in VS Code", () => _host.OpenInVsCode(item.FilePath));
+
+            if (item.Category != ParaCategory.Archives)
+                menu.AddItem("🗄  Archive", () => _host.Vault.ArchiveItem(item));
+
+            menu.AddDivider();
+            menu.AddItem("🗑  Delete Permanently…", () =>
+            {
+                var impact = BuildDeleteImpactSummary(item);
+                if (ThemedDialog.Confirm(
+                    Window.GetWindow(this),
+                    $"Delete {item.Category}",
+                    impact,
+                    confirmLabel: "Delete Permanently",
+                    isDanger: true))
+                {
+                    _selected = null;
+                    _host.Vault.DeleteItem(item);
+                }
+            }, isDanger: true);
+
+            menu.Show(anchor);
+        }, "More item actions (Rename, VS Code, Archive, Delete)"));
 
         sp.Children.Add(btns);
 
@@ -422,6 +453,25 @@ public sealed class ParaExplorerView : UserControl
                 sp.Children.Add(metaGrid);
             }
 
+            TextBox? overviewBox = null;
+            if (isProject)
+            {
+                overviewBox = UiKit.StyledTextBox(
+                    "Describe the background, need, or goal for this project...",
+                    220);
+                overviewBox.Text = item.Overview ?? string.Empty;
+                overviewBox.AcceptsReturn = true;
+                overviewBox.TextWrapping = TextWrapping.Wrap;
+                overviewBox.MinHeight = 64;
+                overviewBox.MaxHeight = 140;
+                overviewBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                overviewBox.VerticalContentAlignment = VerticalAlignment.Top;
+
+                var ovField = UiKit.LabeledField("Overview & Purpose", overviewBox);
+                ovField.Margin = new Thickness(0, 0, 0, 10);
+                sp.Children.Add(ovField);
+            }
+
             var cleanOutcome = item.Outcome is "_Define what done looks like._" or "_Ongoing standard to maintain._"
                 ? string.Empty
                 : item.Outcome;
@@ -439,11 +489,30 @@ public sealed class ParaExplorerView : UserControl
             outcomeBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             outcomeBox.VerticalContentAlignment = VerticalAlignment.Top;
 
-            var outField = UiKit.LabeledField(isArea ? "Standards & Focus" : "Outcome Vision (What 'Done' Looks Like)", outcomeBox);
+            var outField = UiKit.LabeledField(isArea ? "Standards & Focus" : "Outcome Vision (What Success Looks Like)", outcomeBox);
             outField.Margin = new Thickness(0, 0, 0, 8);
             sp.Children.Add(outField);
 
-            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+            TextBox? statusNotesBox = null;
+            if (isProject)
+            {
+                statusNotesBox = UiKit.StyledTextBox(
+                    "Log current progress, blockers, or dated status updates...",
+                    220);
+                statusNotesBox.Text = item.StatusNotes ?? string.Empty;
+                statusNotesBox.AcceptsReturn = true;
+                statusNotesBox.TextWrapping = TextWrapping.Wrap;
+                statusNotesBox.MinHeight = 64;
+                statusNotesBox.MaxHeight = 160;
+                statusNotesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                statusNotesBox.VerticalContentAlignment = VerticalAlignment.Top;
+
+                var statusNotesField = UiKit.LabeledField("Status Updates", statusNotesBox);
+                statusNotesField.Margin = new Thickness(0, 2, 0, 8);
+                sp.Children.Add(statusNotesField);
+            }
+
+            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 14) };
             saveRow.Children.Add(UiKit.PrimaryButton("💾 Save Details", (_, _) =>
             {
                 DateOnly? nextDue = duePicker?.SelectedDate.HasValue == true
@@ -457,7 +526,9 @@ public sealed class ParaExplorerView : UserControl
                     newAreaSlug: isProject ? (nextArea ?? "") : null,
                     newDueDate: nextDue,
                     updateDueDate: isProject,
-                    newOutcomeOrFocus: outcomeBox.Text);
+                    newOutcomeOrFocus: outcomeBox.Text,
+                    newOverview: isProject ? overviewBox?.Text : null,
+                    newStatusNotes: isProject ? statusNotesBox?.Text : null);
             }));
             sp.Children.Add(saveRow);
 

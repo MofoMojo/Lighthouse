@@ -56,6 +56,9 @@ public static partial class MarkdownParser
     [GeneratedRegex(@"(?<!\S)every:([A-Za-z0-9_-]+)\b", RegexOptions.IgnoreCase)]
     private static partial Regex EveryRegex();
 
+    [GeneratedRegex(@"(?<!\S)(?:pct|progress):(\d{1,3})%?(?=\s|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex PercentRegex();
+
     public static FrontmatterDocument ParseFrontmatter(string content)
     {
         var doc = new FrontmatterDocument();
@@ -379,6 +382,8 @@ public static partial class MarkdownParser
             sb.Append(" due:").Append(task.DueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (!string.IsNullOrWhiteSpace(task.Recurrence))
             sb.Append(" every:").Append(task.Recurrence.Trim().ToLowerInvariant());
+        if (task.PercentComplete.HasValue)
+            sb.Append(" pct:").Append(Math.Clamp(task.PercentComplete.Value, 0, 100));
         foreach (var tag in task.Tags.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var t = tag.StartsWith('#') ? tag : "#" + tag;
@@ -537,6 +542,13 @@ public static partial class MarkdownParser
         {
             task.Recurrence = every.Groups[1].Value.ToLowerInvariant();
             working = EveryRegex().Replace(working, "");
+        }
+
+        var pct = PercentRegex().Match(working);
+        if (pct.Success && int.TryParse(pct.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pctVal))
+        {
+            task.PercentComplete = Math.Clamp(pctVal, 0, 100);
+            working = PercentRegex().Replace(working, "");
         }
 
         task.Title = CleanWhitespace(working);

@@ -35,8 +35,14 @@ created: 2026-12-15
 tags: [backend, cloud]
 ---
 
+## Overview & Purpose
+Describe the background, need, or goal for this project.
+
 ## Outcome Vision
 All production services migrated to the new cluster with zero downtime.
+
+## Status Updates
+2026-12-16: Baseline cluster provisioned; starting IAM audit.
 
 ## Next Actions
 - [ ] Audit cluster IAM roles @computer time:30m energy:high due:2026-12-18

@@ -606,7 +606,9 @@ public sealed class VaultService : IDisposable
             : $"- [ ] {firstNextAction.Trim()}\n";
 
         var body =
+            "## Overview & Purpose\n\n" +
             $"## Outcome Vision\n{(string.IsNullOrWhiteSpace(outcome) ? "" : outcome.Trim() + "\n")}\n" +
+            "## Status Updates\n\n" +
             $"## Next Actions\n{nextActionLine}\n" +
             "## Waiting For\n\n" +
             "## Notes & Links\n";
@@ -886,7 +888,9 @@ public sealed class VaultService : IDisposable
         DateOnly? newDueDate = null,
         bool updateDueDate = false,
         string? newOutcomeOrFocus = null,
-        string? newResourceBody = null)
+        string? newResourceBody = null,
+        string? newOverview = null,
+        string? newStatusNotes = null)
     {
         if (!File.Exists(item.FilePath)) return;
         BeginUndoCapture($"Update \"{item.Title}\"", item.FilePath);
@@ -919,12 +923,35 @@ public sealed class VaultService : IDisposable
                 if (newResourceBody != null)
                     body = newResourceBody;
             }
-            else if (newOutcomeOrFocus != null)
+            else
             {
-                var heading = (item.Category == ParaCategory.Areas || item.ArchivedFrom == ParaCategory.Areas)
-                    ? "Standards & Focus"
-                    : "Outcome Vision";
-                body = ReplaceSectionBody(body, heading, newOutcomeOrFocus.Trim());
+                if (newOutcomeOrFocus != null)
+                {
+                    var heading = (item.Category == ParaCategory.Areas || item.ArchivedFrom == ParaCategory.Areas)
+                        ? "Standards & Focus"
+                        : "Outcome Vision";
+                    body = ReplaceSectionBody(body, heading, newOutcomeOrFocus.Trim());
+                }
+
+                if (newOverview != null && (item.Category == ParaCategory.Projects || item.ArchivedFrom == ParaCategory.Projects))
+                {
+                    var trimmedOverview = newOverview.Trim();
+                    if (!string.IsNullOrEmpty(trimmedOverview) ||
+                        body.Contains("## Overview & Purpose", StringComparison.OrdinalIgnoreCase))
+                    {
+                        body = ReplaceSectionBody(body, "Overview & Purpose", trimmedOverview);
+                    }
+                }
+
+                if (newStatusNotes != null && (item.Category == ParaCategory.Projects || item.ArchivedFrom == ParaCategory.Projects))
+                {
+                    var trimmedStatusNotes = newStatusNotes.Trim();
+                    if (!string.IsNullOrEmpty(trimmedStatusNotes) ||
+                        body.Contains("## Status Updates", StringComparison.OrdinalIgnoreCase))
+                    {
+                        body = ReplaceSectionBody(body, "Status Updates", trimmedStatusNotes, insertBeforeHeading: "Next Actions");
+                    }
+                }
             }
 
             File.WriteAllText(item.FilePath, MarkdownParser.WriteFrontmatter(doc.Frontmatter, doc.Tags, body));
@@ -934,7 +961,7 @@ public sealed class VaultService : IDisposable
         _eventBus.PublishToast($"Saved {item.Title}");
     }
 
-    private static string ReplaceSectionBody(string body, string headingTitle, string newSectionContent)
+    private static string ReplaceSectionBody(string body, string headingTitle, string newSectionContent, string? insertBeforeHeading = null)
     {
         var lines = body.Replace("\r\n", "\n").Split('\n').ToList();
         var startIdx = -1;
@@ -954,11 +981,24 @@ public sealed class VaultService : IDisposable
 
         if (startIdx < 0)
         {
-            var prefix = new List<string> { $"## {headingTitle}" };
-            prefix.AddRange(contentLines);
-            prefix.Add(string.Empty);
-            prefix.AddRange(lines);
-            return string.Join("\n", prefix);
+            var newBlock = new List<string> { $"## {headingTitle}" };
+            newBlock.AddRange(contentLines);
+            newBlock.Add(string.Empty);
+
+            if (!string.IsNullOrWhiteSpace(insertBeforeHeading))
+            {
+                var insertIdx = lines.FindIndex(l =>
+                    l.StartsWith("## ", StringComparison.Ordinal) &&
+                    string.Equals(l[3..].Trim(), insertBeforeHeading, StringComparison.OrdinalIgnoreCase));
+                if (insertIdx >= 0)
+                {
+                    lines.InsertRange(insertIdx, newBlock);
+                    return string.Join("\n", lines);
+                }
+            }
+
+            newBlock.AddRange(lines);
+            return string.Join("\n", newBlock);
         }
 
         var endIdx = startIdx + 1;
@@ -1029,7 +1069,9 @@ public sealed class VaultService : IDisposable
             Status = fmDoc.Frontmatter.TryGetValue("status", out var s) ? s : "active",
             AreaSlug = fmDoc.Frontmatter.TryGetValue("area", out var a) ? a : null,
             Tags = fmDoc.Tags,
+            Overview = MarkdownParser.ExtractSectionText(fmDoc.Body, "Overview & Purpose"),
             Outcome = MarkdownParser.ExtractSectionText(fmDoc.Body, "Outcome Vision"),
+            StatusNotes = MarkdownParser.ExtractSectionText(fmDoc.Body, "Status Updates"),
             FilePath = primaryFile,
             FolderPath = dir,
             LastModified = File.GetLastWriteTime(primaryFile)

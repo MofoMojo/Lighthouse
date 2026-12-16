@@ -263,6 +263,49 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void ParaProject_UpdateDetails_SavesAndParsesProblemOverview()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "settings-overview.json");
+        var vaultRoot = Path.Combine(_tempRoot, "ParaOverviewVault");
+        using var svc = new VaultService(new VaultEventBus(), settingsPath);
+        svc.AddVault("Test", vaultRoot);
+
+        var project = svc.CreateProject("Messaging Change", outcome: "Clear notification accountability", firstNextAction: "Draft SLA");
+        // Simulate an older project file without "## Overview & Purpose" or "## Status Updates"
+        var raw = File.ReadAllText(project.FilePath)
+            .Replace("## Overview & Purpose\n\n", "")
+            .Replace("## Status Updates\n\n", "");
+        File.WriteAllText(project.FilePath, raw);
+        svc.RefreshIndex();
+        project = svc.CurrentSnapshot.Projects.Single(p => p.Slug == project.Slug);
+
+        svc.UpdateParaItemDetails(
+            project,
+            newOutcomeOrFocus: "Clear notification accountability",
+            newOverview: "Teams currently miss Message Center deadlines before deployment.",
+            newStatusNotes: "2026-12-16: Met with PG leads; drafting escalation flow.");
+
+        var updated = svc.CurrentSnapshot.Projects.Single(p => p.Slug == project.Slug);
+        Assert.Equal("Teams currently miss Message Center deadlines before deployment.", updated.Overview);
+        Assert.Equal("Clear notification accountability", updated.Outcome);
+        Assert.Equal("2026-12-16: Met with PG leads; drafting escalation flow.", updated.StatusNotes);
+        Assert.Single(updated.Tasks);
+    }
+
+    [Fact]
+    public void TaskPercentComplete_ParsesClampsAndFormats()
+    {
+        var parsed = MarkdownParser.ParseTasks("test.md", "- [ ] Draft migration plan @computer pct:65%", GtdListKind.NextAction).Single();
+        Assert.Equal(65, parsed.PercentComplete);
+        Assert.Equal("Draft migration plan", parsed.Title);
+        Assert.Equal("- [ ] Draft migration plan @computer pct:65", MarkdownParser.FormatTaskLine(parsed));
+
+        var clamped = MarkdownParser.ParseTasks("test.md", "- [ ] Finalize deck progress:140", GtdListKind.NextAction).Single();
+        Assert.Equal(100, clamped.PercentComplete);
+        Assert.Equal("- [ ] Finalize deck pct:100", MarkdownParser.FormatTaskLine(clamped));
+    }
+
+    [Fact]
     public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
     {
         var settingsPath = Path.Combine(_tempRoot, "settings-details.json");

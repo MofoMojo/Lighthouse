@@ -4,6 +4,24 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.9] — 2026-12-16
+
+### Added
+- **Task Percent Complete (`pct:<0-100>`)**: Added `PercentComplete` to GTD tasks (`pct:60` / `pct:60%` / `progress:60` in Markdown), a color-coded **`📊 60%`** badge on task cards, and an editable **Progress %** selector (`0%–100%` or custom value) in the **Edit Task (`✎`)** dialog.
+- **PARA Project `Overview & Purpose` & `Status Updates` Sections**: Added **Overview & Purpose** (`## Overview & Purpose` in `_project.md`) above **Outcome Vision (What Success Looks Like)** and **Status Updates** (`## Status Updates`) below it on PARA Project detail cards, with **💾 Save Details** aligned to the right.
+
+### Changed
+- **Single-Command Git Commit, Push & Release (`publish.ps1`)**: Passing `-GitHubRelease` (or `-CommitAndPush`) now automatically stages, commits (`Release v<ver>`), and pushes to `origin` after tests and builds succeed and before creating the GitHub Release, so `v<ver>` tags the exact release commit (pass `-SkipGit` to opt out).
+
+## [0.1.8] — 2026-12-16
+
+### Changed
+- **Consolidated Overflow / Pull-Out Menus (`ThemedOverflowMenu`)**: Added a reusable themed pull-out menu in `Lighthouse.UI` and replaced crowded inline action bars across Bookmarks and PARA so titles and breadcrumbs are no longer cut off:
+  - **Bookmarks Capsule Headers**: Reduced from 9 inline buttons to **`＋`** and **`⋯`**, moving Grid/List toggle, Board Span (`1×/2×/3×`), Inner Columns (`Auto / 2–6`), Border Color, New Subfolder, Move Up / Move to Folder, Rename, and Delete into the `⋯` pull-out menu (and ensured long folder titles trim cleanly with ellipsis).
+  - **Bookmarks Page Header & Layout Bar**: Consolidated `＋ Folder`, `⬇ Import`, and `⬆ Export` into a `⋯` menu next to `＋ Link`, and consolidated `Collapse All`, `Expand All`, `View Mode`, and `Board Columns` into a single `⚙ Layout ▾` pull-out menu so breadcrumbs have full width.
+  - **PARA Detail Cards**: Kept the primary 1–2 actions inline and grouped `✎ Rename…`, `Open in VS Code`, `Archive`, and `Delete` into a `⋯` pull-out menu.
+- **Redesigned Application Icon (`Assets/Lighthouse.ico`)**: Replaced the old flat geometric icon with a detailed, multi-resolution (`16–256px`) coastal lighthouse featuring a cylindrical shaded red-and-white tower, rocky headland and ocean base, gallery catwalk, glass lantern room with mullions, domed cupola with spire, and soft translucent sweeping light beams.
+
 ## [0.1.7] — 2026-12-15
 
 ### Added

@@ -88,6 +88,7 @@ public sealed class GtdTask
     public string? TimeEstimate { get; set; }
     public string? Energy { get; set; }
     public string? Recurrence { get; set; }
+    public int? PercentComplete { get; set; }
     public List<string> Tags { get; set; } = new();
     public List<LinkRef> Links { get; set; } = new();
     public string? ProjectSlug { get; set; }
@@ -127,7 +128,9 @@ public sealed class ParaItem
     public DateOnly? DueDate { get; set; }
     public DateOnly? CreatedDate { get; set; }
     public List<string> Tags { get; set; } = new();
+    public string Overview { get; set; } = string.Empty;
     public string Outcome { get; set; } = string.Empty;
+    public string StatusNotes { get; set; } = string.Empty;
     public string FilePath { get; set; } = string.Empty;
     public string FolderPath { get; set; } = string.Empty;
     public DateTime LastModified { get; set; }

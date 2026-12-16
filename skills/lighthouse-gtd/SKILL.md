@@ -42,6 +42,7 @@ Every task is a standard Markdown checkbox with optional inline metadata tokens 
 | `time:<est>` | Time estimate | `time:5m`, `time:15m`, `time:30m`, `time:60m` |
 | `energy:<lvl>` | Cognitive energy needed | `energy:low`, `energy:med`, `energy:high` |
 | `every:<freq>` | Recurrence (spawns next occurrence when checked) | `every:daily`, `every:weekly`, `every:biweekly`, `every:monthly`, `every:quarterly`, `every:yearly` |
+| `pct:<0-100>` | Percent complete (`progress:<0-100>` also accepted) | `pct:25`, `pct:60%`, `pct:100` |
 | `#tag` | Optional categorization tag(s) | `#finance`, `#q1` |
 | `[Label](target)` | Web, email (`outlook://`, `mailto:`, webmail URL), or relative file (`./_attachments/file.msg`) | `[Re: Budget](https://outlook.office.com/mail/...)` |
 | `done:YYYY-MM-DD` | Completion timestamp (for `- [x]` completed items) | `- [x] Shipped v1 done:2026-12-15` |
