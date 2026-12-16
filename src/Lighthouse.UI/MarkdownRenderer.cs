@@ -118,7 +118,7 @@ public static class MarkdownRenderer
         }
 
         Button? toggleBtn = null;
-        Button? copyTsvBtn = null;
+        Button? copyMenuBtn = null;
         void ApplyMode(bool preview)
         {
             isPreview = preview;
@@ -128,34 +128,54 @@ public static class MarkdownRenderer
                 editor.Visibility = Visibility.Collapsed;
                 previewBox.Visibility = Visibility.Visible;
                 if (toggleBtn != null) toggleBtn.Content = "✎ Edit";
-                if (copyTsvBtn != null)
-                    copyTsvBtn.Visibility = string.IsNullOrWhiteSpace(editor.Text) ? Visibility.Collapsed : Visibility.Visible;
+                if (copyMenuBtn != null)
+                    copyMenuBtn.Visibility = string.IsNullOrWhiteSpace(editor.Text) ? Visibility.Collapsed : Visibility.Visible;
             }
             else
             {
                 previewBox.Visibility = Visibility.Collapsed;
                 editor.Visibility = Visibility.Visible;
                 if (toggleBtn != null) toggleBtn.Content = "👁 Preview";
-                if (copyTsvBtn != null) copyTsvBtn.Visibility = Visibility.Collapsed;
+                if (copyMenuBtn != null)
+                    copyMenuBtn.Visibility = string.IsNullOrWhiteSpace(editor.Text) ? Visibility.Collapsed : Visibility.Visible;
             }
+        }
+
+        void CopyFormatted()
+        {
+            if (string.IsNullOrWhiteSpace(editor.Text)) { host?.ShowToast("Nothing to copy"); return; }
+            var data = new DataObject();
+            data.SetData(DataFormats.Html, ToClipboardHtml(editor.Text));
+            data.SetData(DataFormats.UnicodeText, ToTsv(editor.Text));
+            Clipboard.SetDataObject(data, true);
+            host?.ShowToast("Copied formatted (Teams / Outlook / Word)");
         }
 
         void CopyAsTsv()
         {
             var tsv = ToTsv(editor.Text);
-            if (string.IsNullOrWhiteSpace(tsv))
-            {
-                host?.ShowToast("Nothing to copy");
-                return;
-            }
+            if (string.IsNullOrWhiteSpace(tsv)) { host?.ShowToast("Nothing to copy"); return; }
             Clipboard.SetText(tsv);
             host?.ShowToast("Copied as TSV");
         }
 
+        void CopyRawMarkdown()
+        {
+            if (string.IsNullOrWhiteSpace(editor.Text)) { host?.ShowToast("Nothing to copy"); return; }
+            Clipboard.SetText(editor.Text);
+            host?.ShowToast("Copied raw Markdown");
+        }
+
         var ctxMenu = new ContextMenu();
-        var copyTsvMi = new MenuItem { Header = "📋 Copy as TSV" };
-        copyTsvMi.Click += (_, _) => CopyAsTsv();
-        ctxMenu.Items.Add(copyTsvMi);
+        var ctxFmt = new MenuItem { Header = "📋 Copy Formatted (Teams / Outlook / Word)" };
+        ctxFmt.Click += (_, _) => CopyFormatted();
+        ctxMenu.Items.Add(ctxFmt);
+        var ctxTsv = new MenuItem { Header = "📊 Copy as TSV (Excel / Sheets)" };
+        ctxTsv.Click += (_, _) => CopyAsTsv();
+        ctxMenu.Items.Add(ctxTsv);
+        var ctxRaw = new MenuItem { Header = "📝 Copy Raw Markdown" };
+        ctxRaw.Click += (_, _) => CopyRawMarkdown();
+        ctxMenu.Items.Add(ctxRaw);
         previewBox.ContextMenu = ctxMenu;
 
         toggleBtn = UiKit.SecondaryButton(isPreview ? "✎ Edit" : "👁 Preview", (_, _) =>
@@ -169,12 +189,20 @@ public static class MarkdownRenderer
         DockPanel.SetDock(toggleBtn, Dock.Right);
         header.Children.Add(toggleBtn);
 
-        copyTsvBtn = UiKit.SecondaryButton("📋 Copy TSV", (_, _) => CopyAsTsv(), new Thickness(0, 0, 6, 0));
-        copyTsvBtn.Padding = new Thickness(8, 2, 8, 2);
-        copyTsvBtn.FontSize = 11;
-        copyTsvBtn.ToolTip = "Copy rendered tables (or lists/text) as tab-separated values for Excel/Sheets";
-        DockPanel.SetDock(copyTsvBtn, Dock.Right);
-        header.Children.Add(copyTsvBtn);
+        copyMenuBtn = UiKit.SecondaryButton("📋 Copy ▾", (_, _) =>
+        {
+            new ThemedOverflowMenu(255)
+                .AddHeader("COPY TO CLIPBOARD")
+                .AddItem("📋  Copy Formatted (Teams / Outlook / Word)", CopyFormatted)
+                .AddItem("📊  Copy as TSV (Excel / Sheets)", CopyAsTsv)
+                .AddItem("📝  Copy Raw Markdown", CopyRawMarkdown)
+                .Show(copyMenuBtn!);
+        }, new Thickness(0, 0, 6, 0));
+        copyMenuBtn.Padding = new Thickness(8, 2, 8, 2);
+        copyMenuBtn.FontSize = 11;
+        copyMenuBtn.ToolTip = "Copy as Formatted HTML (Teams/Outlook), TSV (Excel), or Raw Markdown";
+        DockPanel.SetDock(copyMenuBtn, Dock.Right);
+        header.Children.Add(copyMenuBtn);
 
         var lbl = new TextBlock
         {
@@ -470,6 +498,43 @@ public static class MarkdownRenderer
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// Converts Markdown into a Windows CF_HTML clipboard payload with inline table styling
+    /// for rich-text targets like Microsoft Teams, Outlook, Word, and OneNote.
+    /// </summary>
+    public static string ToClipboardHtml(string? markdown)
+    {
+        var htmlBody = string.IsNullOrWhiteSpace(markdown)
+            ? string.Empty
+            : Markdig.Markdown.ToHtml(markdown, Pipeline);
+
+        // Inline table styling ensures Teams/Outlook/Word render crisp borders & shaded headers
+        htmlBody = htmlBody
+            .Replace("<table>", "<table style=\"border-collapse:collapse;font-family:'Segoe UI',sans-serif;font-size:13px;margin:4px 0;\">")
+            .Replace("<th>", "<th style=\"border:1px solid #cbd5e1;padding:6px 10px;background-color:#f1f5f9;font-weight:600;text-align:left;\">")
+            .Replace("<th ", "<th style=\"border:1px solid #cbd5e1;padding:6px 10px;background-color:#f1f5f9;font-weight:600;\" ")
+            .Replace("<td>", "<td style=\"border:1px solid #cbd5e1;padding:6px 10px;\">")
+            .Replace("<td ", "<td style=\"border:1px solid #cbd5e1;padding:6px 10px;\" ");
+
+        const string headerTemplate =
+            "Version:0.9\r\n" +
+            "StartHTML:{0:D10}\r\n" +
+            "EndHTML:{1:D10}\r\n" +
+            "StartFragment:{2:D10}\r\n" +
+            "EndFragment:{3:D10}\r\n";
+
+        const string prefix = "<!DOCTYPE html><html><body><!--StartFragment--><div style=\"font-family:'Segoe UI',sans-serif;font-size:13px;\">";
+        const string suffix = "</div><!--EndFragment--></body></html>";
+
+        var dummyHeader = string.Format(headerTemplate, 0, 0, 0, 0);
+        var startHtml = Encoding.UTF8.GetByteCount(dummyHeader);
+        var startFrag = startHtml + Encoding.UTF8.GetByteCount(prefix);
+        var endFrag = startFrag + Encoding.UTF8.GetByteCount(htmlBody);
+        var endHtml = endFrag + Encoding.UTF8.GetByteCount(suffix);
+
+        return string.Format(headerTemplate, startHtml, endHtml, startFrag, endFrag) + prefix + htmlBody + suffix;
     }
 
     /// <summary>

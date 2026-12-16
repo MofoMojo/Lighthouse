@@ -7,7 +7,7 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [1.0.4] — 2026-12-16
 
 ### Added
-- **Copy Markdown Preview as TSV (`MarkdownRenderer.ToTsv` + `📋 Copy TSV`)**: Added a **`📋 Copy TSV`** button (and right-click **`📋 Copy as TSV`** option) on rendered Markdown previews to copy tables (or task/bullet lists) as tab-separated values ready for Excel, Google Sheets, or Teams.
+- **Rich Copy Menu on Markdown Fields (`📋 Copy ▾`)**: Replaced `📋 Copy TSV` with a **`📋 Copy ▾`** pull-out menu (and right-click context menu) offering **Copy Formatted (Teams / Outlook / Word)** via styled `CF_HTML`, **Copy as TSV (Excel / Sheets)**, and **Copy Raw Markdown**.
 - **Add URLs & Bookmarks to App Launcher**:
   - **URL Support & Favicons in App Launcher**: Enhanced `LauncherView` to auto-prepend `https://` for bare domains (e.g. `github.com`), accept browser URL drags (`UniformResourceLocator`), and display cached website favicons (`_launcher/_favicons/`, reusing `_bookmarks/.favicons/` or fetching direct `/favicon.ico` + Google S2 fallback).
   - **Bookmark → App Launcher (`🚀 Add to App Launcher`)**: Right-clicking any bookmark in **Bookmarks** now offers **`🚀 Add to App Launcher`** when the App Launcher plugin is enabled (with a group picker when Launcher groups exist).

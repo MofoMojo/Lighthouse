@@ -431,6 +431,12 @@ public sealed class CoreTests : IDisposable
         - [ ] Write guide
         """;
         Assert.Equal("Done\tShip v1\r\nTodo\tWrite guide", MarkdownRenderer.ToTsv(mdTasks));
+
+        var cfHtml = MarkdownRenderer.ToClipboardHtml(mdTable);
+        Assert.StartsWith("Version:0.9", cfHtml);
+        Assert.Contains("StartFragment:", cfHtml);
+        Assert.Contains("<table style=\"border-collapse:collapse;", cfHtml);
+        Assert.Contains("<th style=\"border:1px solid #cbd5e1;", cfHtml);
     }
 
     [Fact]
