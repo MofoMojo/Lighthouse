@@ -25,7 +25,7 @@ public sealed class GtdPlugin : ILighthousePlugin
             Section = NavSection.Gtd,
             Order = 10,
             BadgeProvider = s => s.InboxItems.Count > 0 ? s.InboxItems.Count.ToString() : null,
-            CreateView = _ => new InboxView(host)
+            CreateView = param => new InboxView(host, param as string)
         });
 
         host.RegisterView(new PluginViewDescriptor
@@ -43,7 +43,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                     && !t.IsDeferredFuture(today()));
                 return c > 0 ? c.ToString() : null;
             },
-            CreateView = _ => new TaskListView(host, TaskViewMode.NextActions)
+            CreateView = param => new TaskListView(host, TaskViewMode.NextActions, param as string)
         });
 
         host.RegisterView(new PluginViewDescriptor
@@ -58,7 +58,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                 var c = s.AllTasks.Count(t => !t.IsCompleted && (t.ListKind == GtdListKind.WaitingFor || !string.IsNullOrEmpty(t.WaitingFor)));
                 return c > 0 ? c.ToString() : null;
             },
-            CreateView = _ => new TaskListView(host, TaskViewMode.WaitingFor)
+            CreateView = param => new TaskListView(host, TaskViewMode.WaitingFor, param as string)
         });
 
         host.RegisterView(new PluginViewDescriptor
@@ -68,7 +68,7 @@ public sealed class GtdPlugin : ILighthousePlugin
             Icon = "📅",
             Section = NavSection.Gtd,
             Order = 40,
-            CreateView = _ => new TaskListView(host, TaskViewMode.CalendarAndTickler)
+            CreateView = param => new TaskListView(host, TaskViewMode.CalendarAndTickler, param as string)
         });
 
         host.RegisterView(new PluginViewDescriptor
@@ -78,7 +78,7 @@ public sealed class GtdPlugin : ILighthousePlugin
             Icon = "💭",
             Section = NavSection.Gtd,
             Order = 50,
-            CreateView = _ => new TaskListView(host, TaskViewMode.SomedayMaybe)
+            CreateView = param => new TaskListView(host, TaskViewMode.SomedayMaybe, param as string)
         });
 
         host.RegisterView(new PluginViewDescriptor
@@ -93,7 +93,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                 var c = s.AllTasks.Count(t => t.IsCompleted && t.DoneDate == today());
                 return c > 0 ? $"+{c}" : null;
             },
-            CreateView = _ => new WorkLogView(host)
+            CreateView = param => new WorkLogView(host, param as string)
         });
 
         host.RegisterView(new PluginViewDescriptor
@@ -144,6 +144,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                     var ctxMatch = item.Context?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
                     if (!titleMatch && snippet == null && !ctxMatch) continue;
 
+                    var inboxKey = $"{item.FilePath}:{item.LineIndex}";
                     results.Add(new PluginSearchResult
                     {
                         Title = item.Text,
@@ -152,7 +153,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                         Subtitle = item.CapturedDate.HasValue ? $"Inbox · Captured {item.CapturedDate:yyyy-MM-dd}" : "Inbox",
                         Snippet = snippet,
                         Score = titleMatch ? 90 : 60,
-                        Navigate = () => host.NavigateTo("gtd.inbox")
+                        Navigate = () => host.NavigateTo("gtd.inbox", inboxKey)
                     });
                 }
 
@@ -184,6 +185,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                     if (!string.IsNullOrWhiteSpace(t.ProjectTitle)) subParts.Add(t.ProjectTitle);
                     if (!string.IsNullOrWhiteSpace(t.Context)) subParts.Add(t.Context);
 
+                    var taskId = t.Id;
                     results.Add(new PluginSearchResult
                     {
                         Title = t.Title,
@@ -192,7 +194,7 @@ public sealed class GtdPlugin : ILighthousePlugin
                         Subtitle = string.Join(" · ", subParts),
                         Snippet = snippet,
                         Score = titleMatch ? (t.IsCompleted ? 70 : 95) : (t.IsCompleted ? 40 : 65),
-                        Navigate = () => host.NavigateTo(targetView)
+                        Navigate = () => host.NavigateTo(targetView, taskId)
                     });
                 }
 

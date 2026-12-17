@@ -30,11 +30,13 @@ public sealed class TaskListView : UserControl
     private string _selectedEnergy = "All";
     private string _sortBy = "default";
     private bool _sortAsc = true;
+    private string? _highlightTaskId;
 
-    public TaskListView(IPluginHost host, TaskViewMode mode)
+    public TaskListView(IPluginHost host, TaskViewMode mode, string? highlightTaskId = null)
     {
         _host = host;
         _mode = mode;
+        _highlightTaskId = highlightTaskId;
 
         var root = new Grid { Margin = new Thickness(24, 20, 24, 20) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -287,6 +289,13 @@ public sealed class TaskListView : UserControl
         foreach (var task in items)
         {
             var card = UiKit.TaskRow(task, _host);
+            if (!string.IsNullOrEmpty(_highlightTaskId) &&
+                task.Id.Equals(_highlightTaskId, StringComparison.OrdinalIgnoreCase))
+            {
+                card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                card.BorderThickness = new Thickness(2);
+                card.Loaded += (_, _) => card.BringIntoView();
+            }
             if (_mode == TaskViewMode.SomedayMaybe)
             {
                 var promoteRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(26, 6, 0, 0) };

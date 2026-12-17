@@ -146,16 +146,20 @@ public sealed class ParaExplorerView : UserControl
         Render(_host.Vault.CurrentSnapshot);
     }
 
-    public void SelectFile(string filePath)
+    public void SelectFile(string filePathOrSlug)
     {
         var snap = _host.Vault.CurrentSnapshot;
         var all = snap.Projects.Concat(snap.Areas).Concat(snap.Resources).Concat(snap.Archives);
-        var match = all.FirstOrDefault(i => i.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase));
+        var match = all.FirstOrDefault(i =>
+            i.FilePath.Equals(filePathOrSlug, StringComparison.OrdinalIgnoreCase) ||
+            i.Slug.Equals(filePathOrSlug, StringComparison.OrdinalIgnoreCase));
         if (match != null)
         {
             if (_selected != null && !match.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase) && !ConfirmDiscardPendingChanges())
                 return;
             _activeCategory = match.Category;
+            _resourceTopicFilter = null;
+            if (!string.IsNullOrEmpty(_filterBox.Text)) _filterBox.Clear();
             _selected = match;
             _isDetailDirty = false;
             Render(snap);
@@ -364,7 +368,11 @@ public sealed class ParaExplorerView : UserControl
 
                 var card = UiKit.Card(sp, new Thickness(12), new Thickness(0, 0, 0, 8));
                 if (isSelected)
+                {
                     card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                    card.BorderThickness = new Thickness(1.8);
+                    card.Loaded += (_, _) => card.BringIntoView();
+                }
                 card.MouseLeftButtonUp += (_, _) =>
                 {
                     if (_selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase))

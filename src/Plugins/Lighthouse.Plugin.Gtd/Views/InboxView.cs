@@ -18,10 +18,12 @@ public sealed class InboxView : UserControl
     private InboxItem? _selectedItem;
     private string _sortBy = "default";
     private bool _sortAsc = true;
+    private string? _highlightKey;
 
-    public InboxView(IPluginHost host)
+    public InboxView(IPluginHost host, string? highlightKey = null)
     {
         _host = host;
+        _highlightKey = highlightKey;
 
         var root = new Grid { Margin = new Thickness(24, 20, 24, 20) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -143,6 +145,15 @@ public sealed class InboxView : UserControl
             return;
         }
 
+        if (!string.IsNullOrEmpty(_highlightKey))
+        {
+            var matched = snap.InboxItems.FirstOrDefault(i =>
+                $"{i.FilePath}:{i.LineIndex}".Equals(_highlightKey, StringComparison.OrdinalIgnoreCase) ||
+                i.Text.Equals(_highlightKey, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) _selectedItem = matched;
+            _highlightKey = null;
+        }
+
         if (_selectedItem == null || !snap.InboxItems.Any(i => i.LineIndex == _selectedItem.LineIndex && i.Text == _selectedItem.Text))
             _selectedItem = snap.InboxItems[0];
 
@@ -217,7 +228,10 @@ public sealed class InboxView : UserControl
             row.Children.Add(info);
             var card = UiKit.Card(row, new Thickness(12, 10, 12, 10), new Thickness(0, 0, 0, 8));
             if (isSelected)
+            {
                 card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                card.Loaded += (_, _) => card.BringIntoView();
+            }
             _listPanel.Children.Add(card);
         }
 

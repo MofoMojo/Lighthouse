@@ -4,6 +4,11 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.14] — 2026-12-17
+
+### Fixed
+- **Deep-Link Selection & Scroll from Global Search**: Double-clicking or pressing Enter on a search result now selects, highlights, and scrolls directly to the exact Project/Area/Resource/Archive (`ParaExplorerView.SelectFile`), Task (`TaskListView` / `WorkLogView`), or Inbox item (`InboxView`), rather than just opening the top-level view.
+
 ## [1.0.13] — 2026-12-17
 
 ### Changed

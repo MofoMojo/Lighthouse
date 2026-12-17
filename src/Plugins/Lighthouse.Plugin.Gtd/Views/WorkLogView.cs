@@ -20,10 +20,14 @@ public sealed class WorkLogView : UserControl
     private int _daysFilter = 7;
     private string _sortBy = "done";
     private bool _sortAsc;
+    private string? _highlightTaskId;
 
-    public WorkLogView(IPluginHost host)
+    public WorkLogView(IPluginHost host, string? highlightTaskId = null)
     {
         _host = host;
+        _highlightTaskId = highlightTaskId;
+        if (!string.IsNullOrEmpty(highlightTaskId))
+            _daysFilter = 9999;
 
         var root = new Grid { Margin = new Thickness(24, 20, 24, 20) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -165,7 +169,17 @@ public sealed class WorkLogView : UserControl
             _listPanel.Children.Add(dateHeader);
 
             foreach (var task in group)
-                _listPanel.Children.Add(UiKit.TaskRow(task, _host));
+            {
+                var row = UiKit.TaskRow(task, _host);
+                if (!string.IsNullOrEmpty(_highlightTaskId) &&
+                    task.Id.Equals(_highlightTaskId, StringComparison.OrdinalIgnoreCase))
+                {
+                    row.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                    row.BorderThickness = new Thickness(2);
+                    row.Loaded += (_, _) => row.BringIntoView();
+                }
+                _listPanel.Children.Add(row);
+            }
         }
     }
 
