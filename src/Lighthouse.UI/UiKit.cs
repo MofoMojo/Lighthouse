@@ -226,6 +226,8 @@ public static class UiKit
         }
         if (task.DeferDate.HasValue && task.DeferDate.Value > today)
             meta.Children.Add(Pill("⏰ Tickler " + task.DeferDate.Value.ToString("yyyy-MM-dd"), "#EDE9FE", "#5B21B6"));
+        if (task.CreatedDate.HasValue)
+            meta.Children.Add(Pill("🗓 Created " + task.CreatedDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#64748B"));
         if (!string.IsNullOrWhiteSpace(task.TimeEstimate))
             meta.Children.Add(Pill("⏱ " + task.TimeEstimate, "#F1F5F9", "#475569"));
         if (!string.IsNullOrWhiteSpace(task.Energy))
@@ -326,10 +328,12 @@ public static class UiKit
         fDetails.Margin = new Thickness(0, 0, 0, 10);
         sp.Children.Add(fDetails);
 
-        // Row 1: Due Date + Defer/Tickler Date
+        // Row 1: Due Date + Defer/Tickler Date + Created Date
         var datesGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         datesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var dueDock = new DockPanel();
@@ -350,9 +354,20 @@ public static class UiKit
         DockPanel.SetDock(clearDefer, Dock.Right);
         deferDock.Children.Add(clearDefer);
         deferDock.Children.Add(deferPicker);
-        var fDefer = LabeledField("Defer / Tickler Until", deferDock);
+        var fDefer = LabeledField("Defer / Tickler", deferDock);
         Grid.SetColumn(fDefer, 2);
         datesGrid.Children.Add(fDefer);
+
+        var createdDock = new DockPanel();
+        var createdPicker = new DatePicker { SelectedDate = task.CreatedDate?.ToDateTime(TimeOnly.MinValue), VerticalContentAlignment = VerticalAlignment.Center };
+        var clearCreated = SecondaryButton("✕", (_, _) => createdPicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+        clearCreated.Padding = new Thickness(6, 3, 6, 3);
+        DockPanel.SetDock(clearCreated, Dock.Right);
+        createdDock.Children.Add(clearCreated);
+        createdDock.Children.Add(createdPicker);
+        var fCreated = LabeledField("Created Date", createdDock);
+        Grid.SetColumn(fCreated, 4);
+        datesGrid.Children.Add(fCreated);
         sp.Children.Add(datesGrid);
 
         // Row 2: @Context + Time + Energy
@@ -534,6 +549,7 @@ public static class UiKit
             task.Details = string.IsNullOrWhiteSpace(detailsBox.Text) ? null : detailsBox.Text.Trim();
             task.DueDate = duePicker.SelectedDate.HasValue ? DateOnly.FromDateTime(duePicker.SelectedDate.Value) : null;
             task.DeferDate = deferPicker.SelectedDate.HasValue ? DateOnly.FromDateTime(deferPicker.SelectedDate.Value) : null;
+            task.CreatedDate = createdPicker.SelectedDate.HasValue ? DateOnly.FromDateTime(createdPicker.SelectedDate.Value) : null;
             task.Context = string.IsNullOrWhiteSpace(ctxCombo.Text) ? null : ctxCombo.Text.Trim();
             task.TimeEstimate = string.IsNullOrWhiteSpace(timeCombo.Text) ? null : timeCombo.Text.Trim();
             task.Energy = string.IsNullOrWhiteSpace(energyCombo.SelectedItem?.ToString()) ? null : energyCombo.SelectedItem?.ToString();
@@ -723,6 +739,56 @@ public static class UiKit
         btn.ToolTip = toolTip;
         btn.FontWeight = FontWeights.Bold;
         return btn;
+    }
+
+    public static StackPanel SortBar(
+        IEnumerable<(string Id, string Label)> options,
+        string selectedId,
+        bool ascending,
+        Action<string, bool> onChanged)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var lbl = new TextBlock
+        {
+            Text = "Sort:",
+            FontSize = 11.5,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        lbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        row.Children.Add(lbl);
+
+        var combo = new ComboBox { Padding = new Thickness(7, 3, 7, 3), FontSize = 11.5, MinWidth = 115 };
+        var optList = options.ToList();
+        var selIdx = 0;
+        for (var i = 0; i < optList.Count; i++)
+        {
+            combo.Items.Add(new ComboBoxItem { Content = optList[i].Label, Tag = optList[i].Id });
+            if (string.Equals(optList[i].Id, selectedId, StringComparison.OrdinalIgnoreCase))
+                selIdx = i;
+        }
+        if (optList.Count > 0) combo.SelectedIndex = selIdx;
+
+        var suppress = false;
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (suppress) return;
+            if (combo.SelectedItem is ComboBoxItem cbi && cbi.Tag is string id)
+                onChanged(id, ascending);
+        };
+        row.Children.Add(combo);
+
+        var dirBtn = SecondaryButton(ascending ? "↑ Asc" : "↓ Desc", (_, _) =>
+        {
+            var curId = (combo.SelectedItem as ComboBoxItem)?.Tag as string ?? selectedId;
+            onChanged(curId, !ascending);
+        }, new Thickness(4, 0, 0, 0));
+        dirBtn.Padding = new Thickness(8, 3, 8, 3);
+        dirBtn.FontSize = 11.5;
+        dirBtn.ToolTip = ascending ? "Ascending (click for Descending)" : "Descending (click for Ascending)";
+        row.Children.Add(dirBtn);
+
+        return row;
     }
 }
 

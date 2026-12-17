@@ -16,6 +16,8 @@ public sealed class InboxView : UserControl
     private readonly StackPanel _listPanel;
     private readonly Border _clarifyHost;
     private InboxItem? _selectedItem;
+    private string _sortBy = "default";
+    private bool _sortAsc = true;
 
     public InboxView(IPluginHost host)
     {
@@ -144,7 +146,35 @@ public sealed class InboxView : UserControl
         if (_selectedItem == null || !snap.InboxItems.Any(i => i.LineIndex == _selectedItem.LineIndex && i.Text == _selectedItem.Text))
             _selectedItem = snap.InboxItems[0];
 
-        foreach (var item in snap.InboxItems)
+        var sortBar = UiKit.SortBar(
+            new[]
+            {
+                ("default", "Capture Order"),
+                ("captured", "Create / Capture Date"),
+                ("due", "Due Date"),
+                ("title", "Title")
+            },
+            _sortBy,
+            _sortAsc,
+            (by, asc) => { _sortBy = by; _sortAsc = asc; Render(snap); });
+        sortBar.Margin = new Thickness(0, 0, 0, 8);
+        _listPanel.Children.Add(sortBar);
+
+        IEnumerable<InboxItem> ordered = _sortBy switch
+        {
+            "captured" => _sortAsc
+                ? snap.InboxItems.OrderBy(i => i.CapturedDate ?? DateOnly.MaxValue).ThenBy(i => i.Text, StringComparer.OrdinalIgnoreCase)
+                : snap.InboxItems.OrderByDescending(i => i.CapturedDate ?? DateOnly.MinValue).ThenBy(i => i.Text, StringComparer.OrdinalIgnoreCase),
+            "due" => _sortAsc
+                ? snap.InboxItems.OrderBy(i => i.DueDate ?? DateOnly.MaxValue).ThenBy(i => i.Text, StringComparer.OrdinalIgnoreCase)
+                : snap.InboxItems.OrderByDescending(i => i.DueDate ?? DateOnly.MinValue).ThenBy(i => i.Text, StringComparer.OrdinalIgnoreCase),
+            "title" => _sortAsc
+                ? snap.InboxItems.OrderBy(i => i.Text, StringComparer.OrdinalIgnoreCase)
+                : snap.InboxItems.OrderByDescending(i => i.Text, StringComparer.OrdinalIgnoreCase),
+            _ => _sortAsc ? snap.InboxItems : snap.InboxItems.AsEnumerable().Reverse()
+        };
+
+        foreach (var item in ordered)
         {
             var isSelected = _selectedItem != null && item.LineIndex == _selectedItem.LineIndex;
             var row = new DockPanel();

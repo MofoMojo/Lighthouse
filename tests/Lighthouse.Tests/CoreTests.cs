@@ -495,6 +495,24 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void TaskCreatedDate_AutoStampsParsesAndFormats()
+    {
+        var parsed = MarkdownParser.ParseTasks("test.md", "- [ ] Review PR @computer created:2026-12-10 due:2026-12-20", GtdListKind.NextAction).Single();
+        Assert.Equal(new DateOnly(2026, 12, 10), parsed.CreatedDate);
+        Assert.Equal(new DateOnly(2026, 12, 20), parsed.DueDate);
+        Assert.Equal("- [ ] Review PR @computer due:2026-12-20 created:2026-12-10", MarkdownParser.FormatTaskLine(parsed));
+
+        var settingsPath = Path.Combine(_tempRoot, "settings-task-created.json");
+        var vaultPath = Path.Combine(_tempRoot, "TaskCreatedVault");
+        using var vault = new VaultService(new VaultEventBus(), settingsPath);
+        vault.AddVault("Work", vaultPath);
+
+        vault.AddTaskToList(GtdListKind.NextAction, new GtdTask { Title = "New Action" });
+        var added = vault.CurrentSnapshot.AllTasks.Single(t => t.Title == "New Action");
+        Assert.Equal(DateOnly.FromDateTime(DateTime.Today), added.CreatedDate);
+    }
+
+    [Fact]
     public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
     {
         var settingsPath = Path.Combine(_tempRoot, "settings-details.json");

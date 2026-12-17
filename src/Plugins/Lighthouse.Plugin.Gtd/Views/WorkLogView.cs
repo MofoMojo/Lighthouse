@@ -15,8 +15,11 @@ public sealed class WorkLogView : UserControl
 {
     private readonly IPluginHost _host;
     private readonly StackPanel _statsPanel;
+    private readonly StackPanel _filterBar;
     private readonly StackPanel _listPanel;
     private int _daysFilter = 7;
+    private string _sortBy = "done";
+    private bool _sortAsc;
 
     public WorkLogView(IPluginHost host)
     {
@@ -40,17 +43,9 @@ public sealed class WorkLogView : UserControl
         Grid.SetRow(_statsPanel, 1);
         root.Children.Add(_statsPanel);
 
-        var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
-        foreach (var (label, days) in new[] { ("Today", 0), ("Last 7 Days", 7), ("Last 30 Days", 30), ("All Time", 9999) })
-        {
-            filterBar.Children.Add(UiKit.SecondaryButton(label, (_, _) =>
-            {
-                _daysFilter = days;
-                Render(_host.Vault.CurrentSnapshot);
-            }, new Thickness(0, 0, 8, 0)));
-        }
-        Grid.SetRow(filterBar, 2);
-        root.Children.Add(filterBar);
+        _filterBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+        Grid.SetRow(_filterBar, 2);
+        root.Children.Add(_filterBar);
 
         _listPanel = new StackPanel();
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _listPanel };
@@ -74,10 +69,25 @@ public sealed class WorkLogView : UserControl
             var cutoff = today.AddDays(-_daysFilter);
             completed = completed.Where(t => t.DoneDate.HasValue && t.DoneDate.Value >= cutoff);
         }
-        return completed
-            .OrderByDescending(t => t.DoneDate ?? DateOnly.MinValue)
-            .ThenBy(t => t.ProjectTitle ?? "")
-            .ToList();
+        IEnumerable<GtdTask> sorted = _sortBy switch
+        {
+            "created" => _sortAsc
+                ? completed.OrderBy(t => t.CreatedDate ?? DateOnly.MaxValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+                : completed.OrderByDescending(t => t.CreatedDate ?? DateOnly.MinValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+            "due" => _sortAsc
+                ? completed.OrderBy(t => t.DueDate ?? DateOnly.MaxValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+                : completed.OrderByDescending(t => t.DueDate ?? DateOnly.MinValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+            "title" => _sortAsc
+                ? completed.OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+                : completed.OrderByDescending(t => t.Title, StringComparer.OrdinalIgnoreCase),
+            "project" => _sortAsc
+                ? completed.OrderBy(t => t.ProjectTitle ?? "", StringComparer.OrdinalIgnoreCase).ThenByDescending(t => t.DoneDate ?? DateOnly.MinValue)
+                : completed.OrderByDescending(t => t.ProjectTitle ?? "", StringComparer.OrdinalIgnoreCase).ThenByDescending(t => t.DoneDate ?? DateOnly.MinValue),
+            _ => _sortAsc
+                ? completed.OrderBy(t => t.DoneDate ?? DateOnly.MaxValue).ThenBy(t => t.ProjectTitle ?? "")
+                : completed.OrderByDescending(t => t.DoneDate ?? DateOnly.MinValue).ThenBy(t => t.ProjectTitle ?? "")
+        };
+        return sorted.ToList();
     }
 
     private void CopyMarkdownSummary()
@@ -108,6 +118,29 @@ public sealed class WorkLogView : UserControl
         _statsPanel.Children.Add(StatCard("Last 7 Days", doneWeek.ToString()));
         _statsPanel.Children.Add(StatCard("Last 30 Days", doneMonth.ToString()));
         _statsPanel.Children.Add(StatCard("Total Logged", allDone.Count.ToString()));
+
+        _filterBar.Children.Clear();
+        foreach (var (label, days) in new[] { ("Today", 0), ("Last 7 Days", 7), ("Last 30 Days", 30), ("All Time", 9999) })
+        {
+            var btn = _daysFilter == days
+                ? UiKit.PrimaryButton(label, (_, _) => { _daysFilter = days; Render(_host.Vault.CurrentSnapshot); }, new Thickness(0, 0, 8, 0))
+                : UiKit.SecondaryButton(label, (_, _) => { _daysFilter = days; Render(_host.Vault.CurrentSnapshot); }, new Thickness(0, 0, 8, 0));
+            _filterBar.Children.Add(btn);
+        }
+        var sortBar = UiKit.SortBar(
+            new[]
+            {
+                ("done", "Done Date"),
+                ("created", "Create Date"),
+                ("due", "Due Date"),
+                ("title", "Title"),
+                ("project", "Project")
+            },
+            _sortBy,
+            _sortAsc,
+            (by, asc) => { _sortBy = by; _sortAsc = asc; Render(_host.Vault.CurrentSnapshot); });
+        sortBar.Margin = new Thickness(12, 0, 0, 0);
+        _filterBar.Children.Add(sortBar);
 
         _listPanel.Children.Clear();
         var items = GetFiltered(snap);

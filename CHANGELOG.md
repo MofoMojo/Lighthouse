@@ -4,6 +4,14 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.12] — 2026-12-17
+
+### Added
+- **Create Dates & Multi-Field Asc/Desc Sorting Across All Views**:
+  - **Task/Action `created:YYYY-MM-DD` Support**: Added `CreatedDate` to `GtdTask` (auto-stamped when adding tasks, parsed/formatted in `MarkdownParser`, shown as `🗓 Created YYYY-MM-DD` pills on task cards, and editable via the **Created Date** picker in **Edit Task (`✎`)**).
+  - **Project & Resource `CreatedDate` Editing**: Added an editable **Created Date** picker on PARA Project cards, `created:` parsing on Resources, and `🗓 Created YYYY-MM-DD` pills on PARA cards.
+  - **Asc/Desc Sort Bars Everywhere (`UiKit.SortBar`)**: Added sort field + **`↑ Asc` / `↓ Desc`** controls to **Next Actions**, **Waiting For**, **Calendar & Tickler**, **Someday / Maybe**, **Inbox**, **Work Log**, the **PARA Explorer** list (Projects, Areas, Resources, Archives), and **Tasks** inside PARA Project/Area detail cards (sorting by Create Date, Due Date, Done/Capture Date, Title, Project, % Complete, Last Modified, or Open Tasks).
+
 ## [1.0.11] — 2026-12-16
 
 ### Added

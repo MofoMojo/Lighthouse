@@ -36,6 +36,7 @@ Every task is a standard Markdown checkbox with optional inline metadata tokens 
 | --- | --- | --- |
 | `@context` | GTD context (location/tool) | `@computer`, `@work`, `@phone`, `@meeting`, `@home`, `@errands` |
 | `due:YYYY-MM-DD` | Hard deadline or calendar date | `due:2026-12-20` |
+| `created:YYYY-MM-DD` | Date task/action was created (auto-stamped on add) | `created:2026-12-17` |
 | `defer:YYYY-MM-DD` | Tickler/snooze date (hidden from Next Actions until date) | `defer:2027-01-05` |
 | `waiting:"Name"` | Delegated/waiting-for person (quote if spaces) | `waiting:"Sarah"`, `waiting:"InfoSec Team"` |
 | `requested:YYYY-MM-DD` | Date delegated/requested | `requested:2026-12-15` |

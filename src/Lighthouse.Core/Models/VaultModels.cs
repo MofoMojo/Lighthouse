@@ -84,6 +84,7 @@ public sealed class GtdTask
     public string? Context { get; set; }
     public DateOnly? DueDate { get; set; }
     public DateOnly? DeferDate { get; set; }
+    public DateOnly? CreatedDate { get; set; }
     public DateOnly? DoneDate { get; set; }
     public string? WaitingFor { get; set; }
     public DateOnly? RequestedDate { get; set; }

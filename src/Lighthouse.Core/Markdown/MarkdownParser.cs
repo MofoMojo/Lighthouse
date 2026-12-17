@@ -44,6 +44,9 @@ public static partial class MarkdownParser
     [GeneratedRegex(@"(?<!\S)captured:(\d{4}-\d{2}-\d{2})\b")]
     private static partial Regex CapturedRegex();
 
+    [GeneratedRegex(@"(?<!\S)created:(\d{4}-\d{2}-\d{2})\b")]
+    private static partial Regex CreatedRegex();
+
     [GeneratedRegex(@"(?<!\S)waiting:(?:""([^""]+)""|(\S+))")]
     private static partial Regex WaitingRegex();
 
@@ -380,6 +383,8 @@ public static partial class MarkdownParser
             sb.Append(" defer:").Append(task.DeferDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (task.DueDate.HasValue)
             sb.Append(" due:").Append(task.DueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        if (task.CreatedDate.HasValue)
+            sb.Append(" created:").Append(task.CreatedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (!string.IsNullOrWhiteSpace(task.Recurrence))
             sb.Append(" every:").Append(task.Recurrence.Trim().ToLowerInvariant());
         if (task.PercentComplete.HasValue)
@@ -525,6 +530,13 @@ public static partial class MarkdownParser
         {
             task.DoneDate = doneDate;
             working = DoneRegex().Replace(working, "");
+        }
+
+        var created = CreatedRegex().Match(working);
+        if (created.Success && TryParseDate(created.Groups[1].Value, out var createdDate))
+        {
+            task.CreatedDate = createdDate;
+            working = CreatedRegex().Replace(working, "");
         }
 
         var req = RequestedRegex().Match(working);

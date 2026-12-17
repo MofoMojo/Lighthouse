@@ -680,6 +680,8 @@ public sealed class VaultService : IDisposable
 
     public void AddTaskToFile(string filePath, string sectionHeading, GtdTask task)
     {
+        if (!task.CreatedDate.HasValue)
+            task.CreatedDate = DateOnly.FromDateTime(DateTime.Today);
         BeginUndoCapture($"Add task \"{task.Title}\"", filePath);
         var block = MarkdownParser.FormatTaskBlock(task);
         WithSuppressedWatcher(() => AppendLinesUnderHeading(filePath, sectionHeading, block));
@@ -1087,7 +1089,9 @@ public sealed class VaultService : IDisposable
         string? newOutcomeOrFocus = null,
         string? newResourceBody = null,
         string? newOverview = null,
-        string? newStatusNotes = null)
+        string? newStatusNotes = null,
+        DateOnly? newCreatedDate = null,
+        bool updateCreatedDate = false)
     {
         if (!File.Exists(item.FilePath)) return;
         BeginUndoCapture($"Update \"{item.Title}\"", item.FilePath);
@@ -1112,6 +1116,13 @@ public sealed class VaultService : IDisposable
                     doc.Frontmatter["due"] = newDueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 else
                     doc.Frontmatter.Remove("due");
+            }
+            if (updateCreatedDate)
+            {
+                if (newCreatedDate.HasValue)
+                    doc.Frontmatter["created"] = newCreatedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                else
+                    doc.Frontmatter.Remove("created");
             }
 
             var body = doc.Body;
@@ -1327,6 +1338,11 @@ public sealed class VaultService : IDisposable
                 topicPath = rel.Replace('\\', '/');
         }
 
+        DateOnly? parsedCreated = null;
+        if (fmDoc.Frontmatter.TryGetValue("created", out var crStr) &&
+            DateOnly.TryParseExact(crStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cr))
+            parsedCreated = cr;
+
         return new ParaItem
         {
             Slug = slug,
@@ -1334,6 +1350,7 @@ public sealed class VaultService : IDisposable
             Category = category,
             ArchivedFrom = archivedFrom,
             TopicPath = topicPath,
+            CreatedDate = parsedCreated,
             Status = category == ParaCategory.Archives ? "archived" : "active",
             Tags = fmDoc.Tags,
             FilePath = filePath,

@@ -28,6 +28,8 @@ public sealed class TaskListView : UserControl
     private readonly TextBox _quickLinkBox;
     private string _selectedContext = "All";
     private string _selectedEnergy = "All";
+    private string _sortBy = "default";
+    private bool _sortAsc = true;
 
     public TaskListView(IPluginHost host, TaskViewMode mode)
     {
@@ -211,6 +213,22 @@ public sealed class TaskListView : UserControl
             }
         }
 
+        var sortBar = UiKit.SortBar(
+            new[]
+            {
+                ("default", "Smart Default"),
+                ("created", "Create Date"),
+                ("due", "Due Date"),
+                ("title", "Title"),
+                ("project", "Project"),
+                ("pct", "% Complete")
+            },
+            _sortBy,
+            _sortAsc,
+            (by, asc) => { _sortBy = by; _sortAsc = asc; Render(snap); });
+        sortBar.Margin = new Thickness(_mode == TaskViewMode.NextActions ? 14 : 0, 0, 0, 6);
+        _filterPanel.Children.Add(sortBar);
+
         IEnumerable<GtdTask> query = _mode switch
         {
             TaskViewMode.WaitingFor => snap.AllTasks
@@ -252,6 +270,8 @@ public sealed class TaskListView : UserControl
                 (t.Context?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));
         }
 
+        query = ApplyTaskSort(query, _sortBy, _sortAsc);
+
         var items = query.ToList();
         _listPanel.Children.Clear();
 
@@ -288,4 +308,24 @@ public sealed class TaskListView : UserControl
             _listPanel.Children.Add(card);
         }
     }
+
+    private static IEnumerable<GtdTask> ApplyTaskSort(IEnumerable<GtdTask> source, string sortBy, bool asc) => sortBy switch
+    {
+        "created" => asc
+            ? source.OrderBy(t => t.CreatedDate ?? DateOnly.MaxValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.CreatedDate ?? DateOnly.MinValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "due" => asc
+            ? source.OrderBy(t => t.DueDate ?? DateOnly.MaxValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.DueDate ?? DateOnly.MinValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "title" => asc
+            ? source.OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "project" => asc
+            ? source.OrderBy(t => t.ProjectTitle ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.ProjectTitle ?? string.Empty, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "pct" => asc
+            ? source.OrderBy(t => t.PercentComplete ?? -1).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.PercentComplete ?? -1).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        _ => asc ? source : source.Reverse()
+    };
 }

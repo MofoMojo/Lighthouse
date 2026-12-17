@@ -16,11 +16,16 @@ public sealed class ParaExplorerView : UserControl
     private ParaItem? _selected;
     private bool _editRawMarkdown;
     private string? _resourceTopicFilter; // null = All, "" = Root, or "Topic/Sub"
+    private string _listSortBy = "title";
+    private bool _listSortAsc = true;
+    private string _taskSortBy = "default";
+    private bool _taskSortAsc = true;
 
     // Preserves in-progress detail edits across background FileSystemWatcher/OneDrive refreshes
     private string? _draftItemPath;
     private bool _isDetailDirty;
     private DateOnly? _draftDue;
+    private DateOnly? _draftCreated;
     private string? _draftArea;
     private string? _draftStatus;
     private string? _draftOverview;
@@ -247,11 +252,27 @@ public sealed class ParaExplorerView : UserControl
                 : items.Where(r => string.Equals(r.TopicPath, _resourceTopicFilter, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
+        items = ApplyParaSort(items, _listSortBy, _listSortAsc).ToList();
+
         if (_selected != null)
             _selected = items.FirstOrDefault(i => i.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase));
         _selected ??= items.FirstOrDefault();
 
         _cardsPanel.Children.Clear();
+        var listSortBar = UiKit.SortBar(
+            new[]
+            {
+                ("title", "Title"),
+                ("created", "Create Date"),
+                ("due", "Due Date"),
+                ("modified", "Last Modified"),
+                ("tasks", "Open Tasks")
+            },
+            _listSortBy,
+            _listSortAsc,
+            (by, asc) => { _listSortBy = by; _listSortAsc = asc; Render(snap); });
+        listSortBar.Margin = new Thickness(0, 0, 0, 8);
+        _cardsPanel.Children.Add(listSortBar);
         if (_activeCategory == ParaCategory.Resources && resourceTopics.Count > 0)
         {
             var topicBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -294,6 +315,8 @@ public sealed class ParaExplorerView : UserControl
                     pills.Children.Add(UiKit.Pill("📅 " + item.DueDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#334155"));
                 else if (item.Category == ParaCategory.Projects)
                     pills.Children.Add(UiKit.Pill("📅 Ongoing", "#F1F5F9", "#475569"));
+                if (item.CreatedDate.HasValue)
+                    pills.Children.Add(UiKit.Pill("🗓 Created " + item.CreatedDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#64748B"));
                 if (!string.IsNullOrWhiteSpace(item.AreaSlug))
                     pills.Children.Add(UiKit.Pill("🧭 " + item.AreaSlug, "#E0E7FF", "#3730A3"));
                 if (!string.IsNullOrWhiteSpace(item.TopicPath))
@@ -493,17 +516,20 @@ public sealed class ParaExplorerView : UserControl
             var useDraft = _isDetailDirty && string.Equals(_draftItemPath, item.FilePath, StringComparison.OrdinalIgnoreCase);
 
             DatePicker? duePicker = null;
+            DatePicker? createdPicker = null;
             ComboBox? areaCombo = null;
             ComboBox? statusCombo = null;
 
             if (isProject)
             {
                 var metaGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
                 metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
                 metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+                metaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
 
                 var initDue = useDraft ? _draftDue : item.DueDate;
                 var dueDock = new DockPanel();
@@ -522,6 +548,23 @@ public sealed class ParaExplorerView : UserControl
                 Grid.SetColumn(dueField, 0);
                 metaGrid.Children.Add(dueField);
 
+                var initCreated = useDraft ? _draftCreated : item.CreatedDate;
+                var createdDock = new DockPanel();
+                createdPicker = new DatePicker
+                {
+                    SelectedDate = initCreated?.ToDateTime(TimeOnly.MinValue),
+                    VerticalContentAlignment = VerticalAlignment.Center
+                };
+                var clearCreated = UiKit.SecondaryButton("✕", (_, _) => createdPicker.SelectedDate = null, new Thickness(4, 0, 0, 0));
+                clearCreated.Padding = new Thickness(6, 3, 6, 3);
+                clearCreated.ToolTip = "Clear created date";
+                DockPanel.SetDock(clearCreated, Dock.Right);
+                createdDock.Children.Add(clearCreated);
+                createdDock.Children.Add(createdPicker);
+                var createdField = UiKit.LabeledField("Created Date", createdDock);
+                Grid.SetColumn(createdField, 2);
+                metaGrid.Children.Add(createdField);
+
                 var initArea = useDraft ? _draftArea : item.AreaSlug;
                 areaCombo = new ComboBox { Padding = new Thickness(6, 4, 6, 4) };
                 areaCombo.Items.Add(new ComboBoxItem { Content = "(No Area)", Tag = "" });
@@ -534,7 +577,7 @@ public sealed class ParaExplorerView : UserControl
                         areaCombo.SelectedItem = cbi;
                 }
                 var areaField = UiKit.LabeledField("Parent Area", areaCombo);
-                Grid.SetColumn(areaField, 2);
+                Grid.SetColumn(areaField, 4);
                 metaGrid.Children.Add(areaField);
 
                 var initStatus = useDraft ? _draftStatus : item.Status;
@@ -544,7 +587,7 @@ public sealed class ParaExplorerView : UserControl
                 statusCombo.SelectedItem = new[] { "active", "on-hold", "completed" }
                     .FirstOrDefault(s => s.Equals(initStatus, StringComparison.OrdinalIgnoreCase)) ?? "active";
                 var statusField = UiKit.LabeledField("Status", statusCombo);
-                Grid.SetColumn(statusField, 4);
+                Grid.SetColumn(statusField, 6);
                 metaGrid.Children.Add(statusField);
 
                 sp.Children.Add(metaGrid);
@@ -642,6 +685,11 @@ public sealed class ParaExplorerView : UserControl
                     : (DateOnly?)null;
                 if (curDue != item.DueDate) return true;
 
+                var curCreated = createdPicker?.SelectedDate.HasValue == true
+                    ? DateOnly.FromDateTime(createdPicker.SelectedDate.Value)
+                    : (DateOnly?)null;
+                if (curCreated != item.CreatedDate) return true;
+
                 var curArea = ((areaCombo?.SelectedItem as ComboBoxItem)?.Tag as string) ?? string.Empty;
                 if (!string.Equals(curArea, item.AreaSlug ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return true;
 
@@ -674,6 +722,9 @@ public sealed class ParaExplorerView : UserControl
                 _draftDue = duePicker?.SelectedDate.HasValue == true
                     ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
                     : null;
+                _draftCreated = createdPicker?.SelectedDate.HasValue == true
+                    ? DateOnly.FromDateTime(createdPicker.SelectedDate.Value)
+                    : null;
                 _draftArea = (areaCombo?.SelectedItem as ComboBoxItem)?.Tag as string;
                 _draftStatus = statusCombo?.SelectedItem?.ToString();
                 _draftOverview = overviewBox?.Text;
@@ -683,6 +734,7 @@ public sealed class ParaExplorerView : UserControl
             }
 
             if (duePicker != null) duePicker.SelectedDateChanged += (_, _) => CaptureDraft();
+            if (createdPicker != null) createdPicker.SelectedDateChanged += (_, _) => CaptureDraft();
             if (areaCombo != null) areaCombo.SelectionChanged += (_, _) => CaptureDraft();
             if (statusCombo != null) statusCombo.SelectionChanged += (_, _) => CaptureDraft();
             if (overviewBox != null) overviewBox.TextChanged += (_, _) => CaptureDraft();
@@ -695,6 +747,9 @@ public sealed class ParaExplorerView : UserControl
                 DateOnly? nextDue = duePicker?.SelectedDate.HasValue == true
                     ? DateOnly.FromDateTime(duePicker.SelectedDate.Value)
                     : null;
+                DateOnly? nextCreated = createdPicker?.SelectedDate.HasValue == true
+                    ? DateOnly.FromDateTime(createdPicker.SelectedDate.Value)
+                    : null;
                 var nextArea = (areaCombo?.SelectedItem as ComboBoxItem)?.Tag as string;
                 var nextStatus = statusCombo?.SelectedItem?.ToString();
                 _host.Vault.UpdateParaItemDetails(
@@ -705,7 +760,9 @@ public sealed class ParaExplorerView : UserControl
                     updateDueDate: isProject,
                     newOutcomeOrFocus: outcomeBox.Text,
                     newOverview: isProject ? overviewBox?.Text : null,
-                    newStatusNotes: isProject ? statusNotesBox?.Text : null);
+                    newStatusNotes: isProject ? statusNotesBox?.Text : null,
+                    newCreatedDate: nextCreated,
+                    updateCreatedDate: isProject);
             });
             RefreshSaveButtonState();
             saveRow.Children.Add(saveBtn);
@@ -856,11 +913,34 @@ public sealed class ParaExplorerView : UserControl
             addRow.Children.Add(newTaskBox);
             sp.Children.Add(addRow);
 
-            var tasksTitle = new TextBlock { Text = $"TASKS ({item.OpenTaskCount} open · {item.CompletedTaskCount} done)", FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 6) };
-            tasksTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-            sp.Children.Add(tasksTitle);
+            var tasksHdr = new DockPanel { Margin = new Thickness(0, 4, 0, 6) };
+            var taskSortBar = UiKit.SortBar(
+                new[]
+                {
+                    ("default", "Open → Due"),
+                    ("created", "Create Date"),
+                    ("due", "Due Date"),
+                    ("title", "Title"),
+                    ("pct", "% Complete")
+                },
+                _taskSortBy,
+                _taskSortAsc,
+                (by, asc) => { _taskSortBy = by; _taskSortAsc = asc; RenderDetail(); });
+            DockPanel.SetDock(taskSortBar, Dock.Right);
+            tasksHdr.Children.Add(taskSortBar);
 
-            foreach (var t in item.Tasks.OrderBy(t => t.IsCompleted).ThenBy(t => t.DueDate ?? DateOnly.MaxValue))
+            var tasksTitle = new TextBlock
+            {
+                Text = $"TASKS ({item.OpenTaskCount} open · {item.CompletedTaskCount} done)",
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            tasksTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            tasksHdr.Children.Add(tasksTitle);
+            sp.Children.Add(tasksHdr);
+
+            foreach (var t in ApplyParaTaskSort(item.Tasks, _taskSortBy, _taskSortAsc))
                 sp.Children.Add(UiKit.TaskRow(t, _host, showProjectBadge: false));
         }
 
@@ -1149,6 +1229,44 @@ public sealed class ParaExplorerView : UserControl
         dlg.Loaded += (_, _) => (isNew ? titleBox : bodyBox).Focus();
         dlg.ShowDialog();
     }
+
+    private static IEnumerable<ParaItem> ApplyParaSort(IEnumerable<ParaItem> source, string sortBy, bool asc) => sortBy switch
+    {
+        "created" => asc
+            ? source.OrderBy(i => i.CreatedDate ?? DateOnly.MaxValue).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(i => i.CreatedDate ?? DateOnly.MinValue).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase),
+        "due" => asc
+            ? source.OrderBy(i => i.DueDate ?? DateOnly.MaxValue).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(i => i.DueDate ?? DateOnly.MinValue).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase),
+        "modified" => asc
+            ? source.OrderBy(i => i.LastModified).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(i => i.LastModified).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase),
+        "tasks" => asc
+            ? source.OrderBy(i => i.OpenTaskCount).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(i => i.OpenTaskCount).ThenBy(i => i.Title, StringComparer.OrdinalIgnoreCase),
+        _ => asc
+            ? source.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(i => i.Title, StringComparer.OrdinalIgnoreCase)
+    };
+
+    private static IEnumerable<GtdTask> ApplyParaTaskSort(IEnumerable<GtdTask> source, string sortBy, bool asc) => sortBy switch
+    {
+        "created" => asc
+            ? source.OrderBy(t => t.CreatedDate ?? DateOnly.MaxValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.CreatedDate ?? DateOnly.MinValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "due" => asc
+            ? source.OrderBy(t => t.DueDate ?? DateOnly.MaxValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.DueDate ?? DateOnly.MinValue).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "title" => asc
+            ? source.OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        "pct" => asc
+            ? source.OrderBy(t => t.PercentComplete ?? -1).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
+            : source.OrderByDescending(t => t.PercentComplete ?? -1).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase),
+        _ => asc
+            ? source.OrderBy(t => t.IsCompleted).ThenBy(t => t.DueDate ?? DateOnly.MaxValue)
+            : source.OrderByDescending(t => t.IsCompleted).ThenByDescending(t => t.DueDate ?? DateOnly.MinValue)
+    };
 
     private string BuildDeleteImpactSummary(ParaItem item)
     {
