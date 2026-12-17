@@ -131,6 +131,14 @@ public sealed class MainWindow : Window
         });
         _host.RegisterCommand(new PluginCommand
         {
+            Id = "core.global-search",
+            Title = "Search Vault & All Enabled Plugins",
+            Category = "Core",
+            ShortcutHint = "Ctrl+F",
+            Execute = OpenGlobalSearch
+        });
+        _host.RegisterCommand(new PluginCommand
+        {
             Id = "core.seed-starter",
             Title = "Seed Starter Example Items into Active Vault",
             Category = "Core",
@@ -221,7 +229,8 @@ public sealed class MainWindow : Window
         capBtn.BorderThickness = new Thickness(0);
         capBtn.FontWeight = FontWeights.SemiBold;
         rightBar.Children.Add(capBtn);
-        rightBar.Children.Add(HeaderBtn("🔍 Commands", (_, _) => OpenCommandPalette(), "Command Palette (Ctrl+K)"));
+        rightBar.Children.Add(HeaderBtn("🔍 Search", (_, _) => OpenGlobalSearch(), "Global Search across enabled plugins (Ctrl+F)"));
+        rightBar.Children.Add(HeaderBtn("⌘ Commands", (_, _) => OpenCommandPalette(), "Command Palette (Ctrl+K)"));
 
         // Visual separator before window controls
         var sep = new Border { Width = 1, Height = 20, Margin = new Thickness(10, 0, 4, 0) };
@@ -376,6 +385,7 @@ public sealed class MainWindow : Window
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         if (ctrl && e.Key == Key.N) { OpenQuickCapture(); e.Handled = true; }
+        else if (ctrl && e.Key == Key.F) { OpenGlobalSearch(); e.Handled = true; }
         else if (ctrl && e.Key == Key.K) { OpenCommandPalette(); e.Handled = true; }
         else if (e.Key == Key.F5) { _vault.RefreshIndex(); ShowToast("Vault refreshed"); e.Handled = true; }
         else if (ctrl && e.Key == Key.Z)
@@ -834,6 +844,12 @@ public sealed class MainWindow : Window
     private void OpenQuickCapture()
     {
         var dlg = new QuickCaptureDialog(_vault, this);
+        dlg.ShowDialog();
+    }
+
+    private void OpenGlobalSearch()
+    {
+        var dlg = new GlobalSearchDialog(_host, this);
         dlg.ShowDialog();
     }
 

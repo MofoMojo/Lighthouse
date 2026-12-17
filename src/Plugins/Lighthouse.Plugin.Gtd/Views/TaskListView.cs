@@ -265,6 +265,7 @@ public sealed class TaskListView : UserControl
         {
             query = query.Where(t =>
                 t.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                (t.Details?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (t.ProjectTitle?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (t.WaitingFor?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (t.Context?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));

@@ -37,5 +37,43 @@ public sealed class BookmarksPlugin : ILighthousePlugin
             Category = "Tools",
             Execute = () => host.NavigateTo("tools.bookmarks")
         });
+
+        host.RegisterSearchProvider(new PluginSearchProvider
+        {
+            Id = "bookmarks.search",
+            DisplayName = "Bookmarks",
+            Search = (query, snap) =>
+            {
+                var root = snap.Vault.RootPath;
+                if (string.IsNullOrWhiteSpace(root)) return Array.Empty<PluginSearchResult>();
+
+                var results = new List<PluginSearchResult>();
+                foreach (var folder in BookmarkStore.LoadTree(root).EnumerateAllFolders())
+                {
+                    var folderLabel = string.IsNullOrEmpty(folder.RelativePath) ? "Bookmarks Bar" : folder.RelativePath.Replace('\\', '/');
+                    foreach (var bm in folder.Links)
+                    {
+                        var titleMatch = bm.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        var urlMatch = bm.Url.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        var descSnip = PluginSearchResult.BuildSnippet(bm.Description, query);
+                        var folderMatch = folderLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        if (!titleMatch && !urlMatch && descSnip == null && !folderMatch) continue;
+
+                        var url = bm.Url;
+                        results.Add(new PluginSearchResult
+                        {
+                            Title = bm.Name,
+                            Category = "Bookmark",
+                            Icon = "🔖",
+                            Subtitle = $"Bookmark · {folderLabel}",
+                            Snippet = descSnip ?? (urlMatch ? bm.Url : null),
+                            Score = titleMatch ? 85 : 55,
+                            Navigate = () => host.OpenLink(url)
+                        });
+                    }
+                }
+                return results;
+            }
+        });
     }
 }

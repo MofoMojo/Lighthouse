@@ -127,5 +127,77 @@ public sealed class GtdPlugin : ILighthousePlugin
             Category = "GTD",
             Execute = () => host.NavigateTo("gtd.completed")
         });
+
+        host.RegisterSearchProvider(new PluginSearchProvider
+        {
+            Id = "gtd.search",
+            DisplayName = "GTD (Inbox & Tasks)",
+            Search = (query, snap) =>
+            {
+                var results = new List<PluginSearchResult>();
+
+                foreach (var item in snap.InboxItems)
+                {
+                    var titleMatch = item.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    var snippet = PluginSearchResult.BuildSnippet(item.Details, query)
+                                  ?? PluginSearchResult.BuildSnippet(string.Join(" ", item.Links.Select(l => $"{l.Label} {l.Target}")), query);
+                    var ctxMatch = item.Context?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+                    if (!titleMatch && snippet == null && !ctxMatch) continue;
+
+                    results.Add(new PluginSearchResult
+                    {
+                        Title = item.Text,
+                        Category = "Inbox",
+                        Icon = "📥",
+                        Subtitle = item.CapturedDate.HasValue ? $"Inbox · Captured {item.CapturedDate:yyyy-MM-dd}" : "Inbox",
+                        Snippet = snippet,
+                        Score = titleMatch ? 90 : 60,
+                        Navigate = () => host.NavigateTo("gtd.inbox")
+                    });
+                }
+
+                foreach (var t in snap.AllTasks)
+                {
+                    var titleMatch = t.Title.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    var snippet = PluginSearchResult.BuildSnippet(t.Details, query)
+                                  ?? PluginSearchResult.BuildSnippet(string.Join(" ", t.Links.Select(l => $"{l.Label} {l.Target}")), query);
+                    var metaMatch = (t.Context?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                                    (t.WaitingFor?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                                    (t.ProjectTitle?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                                    t.Tags.Any(tg => tg.Contains(query, StringComparison.OrdinalIgnoreCase));
+                    if (!titleMatch && snippet == null && !metaMatch) continue;
+
+                    var targetView = t.IsCompleted ? "gtd.completed"
+                        : (!string.IsNullOrEmpty(t.WaitingFor) || t.ListKind == GtdListKind.WaitingFor) ? "gtd.waiting"
+                        : t.ListKind == GtdListKind.SomedayMaybe ? "gtd.someday"
+                        : t.ListKind == GtdListKind.Calendar ? "gtd.calendar"
+                        : "gtd.next";
+
+                    var subParts = new List<string>();
+                    subParts.Add(t.IsCompleted ? "Completed" : targetView switch
+                    {
+                        "gtd.waiting" => $"Waiting ({t.WaitingFor})",
+                        "gtd.someday" => "Someday / Maybe",
+                        "gtd.calendar" => "Calendar",
+                        _ => "Next Action"
+                    });
+                    if (!string.IsNullOrWhiteSpace(t.ProjectTitle)) subParts.Add(t.ProjectTitle);
+                    if (!string.IsNullOrWhiteSpace(t.Context)) subParts.Add(t.Context);
+
+                    results.Add(new PluginSearchResult
+                    {
+                        Title = t.Title,
+                        Category = "Task",
+                        Icon = t.IsCompleted ? "✓" : "⚡",
+                        Subtitle = string.Join(" · ", subParts),
+                        Snippet = snippet,
+                        Score = titleMatch ? (t.IsCompleted ? 70 : 95) : (t.IsCompleted ? 40 : 65),
+                        Navigate = () => host.NavigateTo(targetView)
+                    });
+                }
+
+                return results;
+            }
+        });
     }
 }

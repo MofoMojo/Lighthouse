@@ -354,8 +354,37 @@ public sealed class InboxView : UserControl
         waitField.Margin = new Thickness(0, 0, 0, 10);
         sp.Children.Add(waitField);
 
-        // Explicit Save Draft button so edits persist in Inbox without moving the item yet!
-        var saveDraftRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        // Explicit Save Draft button — only shown when edits differ from the saved Inbox item
+        var saveDraftRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 12),
+            Visibility = Visibility.Collapsed
+        };
+
+        void RefreshInboxSaveState()
+        {
+            var curDue = duePicker.SelectedDate.HasValue ? DateOnly.FromDateTime(duePicker.SelectedDate.Value) : (DateOnly?)null;
+            var changed =
+                !string.Equals(titleBox.Text.Trim(), item.Text.Trim(), StringComparison.Ordinal) ||
+                !string.Equals(detailsBox.Text.Trim(), (item.Details ?? string.Empty).Trim(), StringComparison.Ordinal) ||
+                !string.Equals(ctxCombo.Text.Trim(), (item.Context ?? string.Empty).Trim(), StringComparison.Ordinal) ||
+                curDue != item.DueDate ||
+                !string.Equals(timeCombo.Text.Trim(), (item.TimeEstimate ?? string.Empty).Trim(), StringComparison.Ordinal) ||
+                !string.Equals(energyCombo.SelectedItem?.ToString() ?? string.Empty, item.Energy ?? string.Empty, StringComparison.Ordinal) ||
+                !string.Equals(waitingBox.Text.Trim(), (item.WaitingFor ?? string.Empty).Trim(), StringComparison.Ordinal);
+
+            saveDraftRow.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        titleBox.TextChanged += (_, _) => RefreshInboxSaveState();
+        detailsBox.TextChanged += (_, _) => RefreshInboxSaveState();
+        ctxCombo.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RefreshInboxSaveState()));
+        duePicker.SelectedDateChanged += (_, _) => RefreshInboxSaveState();
+        timeCombo.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RefreshInboxSaveState()));
+        energyCombo.SelectionChanged += (_, _) => RefreshInboxSaveState();
+        waitingBox.TextChanged += (_, _) => RefreshInboxSaveState();
+
         saveDraftRow.Children.Add(UiKit.SecondaryButton("💾 Save Changes (Keep in Inbox)", (_, _) =>
         {
             item.Text = string.IsNullOrWhiteSpace(titleBox.Text) ? item.Text : titleBox.Text.Trim();

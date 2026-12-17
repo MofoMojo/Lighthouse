@@ -37,5 +37,42 @@ public sealed class LauncherPlugin : ILighthousePlugin
             Category = "Tools",
             Execute = () => host.NavigateTo("tools.launcher")
         });
+
+        host.RegisterSearchProvider(new PluginSearchProvider
+        {
+            Id = "launcher.search",
+            DisplayName = "App Launcher",
+            Search = (query, snap) =>
+            {
+                var root = snap.Vault.RootPath;
+                if (string.IsNullOrWhiteSpace(root)) return Array.Empty<PluginSearchResult>();
+
+                var results = new List<PluginSearchResult>();
+                foreach (var grp in LauncherStore.LoadTree(root).EnumerateAllGroups())
+                {
+                    var grpLabel = string.IsNullOrEmpty(grp.RelativePath) ? "Quick Launch" : grp.Name;
+                    foreach (var app in grp.Items)
+                    {
+                        var titleMatch = app.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        var targetMatch = app.Target.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        var descSnip = PluginSearchResult.BuildSnippet(app.Description, query);
+                        if (!titleMatch && !targetMatch && descSnip == null && !grpLabel.Contains(query, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        results.Add(new PluginSearchResult
+                        {
+                            Title = app.Name,
+                            Category = "App Launcher",
+                            Icon = "🚀",
+                            Subtitle = $"App Launcher · {grpLabel}",
+                            Snippet = descSnip ?? (targetMatch ? app.Target : null),
+                            Score = titleMatch ? 85 : 55,
+                            Navigate = () => host.NavigateTo("tools.launcher")
+                        });
+                    }
+                }
+                return results;
+            }
+        });
     }
 }

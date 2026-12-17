@@ -51,6 +51,37 @@ public sealed class PluginItemAction
     public required Action<object> Execute { get; init; }
 }
 
+public sealed class PluginSearchResult
+{
+    public required string Title { get; init; }
+    public required string Category { get; init; }
+    public string Icon { get; init; } = "🔍";
+    public string Subtitle { get; init; } = string.Empty;
+    public string? Snippet { get; init; }
+    public int Score { get; init; } = 50;
+    public required Action Navigate { get; init; }
+
+    public static string? BuildSnippet(string? text, string query, int radius = 48)
+    {
+        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(query)) return null;
+        var idx = text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+
+        var flat = text.Replace("\r", " ").Replace("\n", " ");
+        var start = Math.Max(0, idx - radius);
+        var len = Math.Min(flat.Length - start, query.Length + radius * 2);
+        var slice = flat.Substring(start, len).Trim();
+        return (start > 0 ? "…" : "") + slice + (start + len < flat.Length ? "…" : "");
+    }
+}
+
+public sealed class PluginSearchProvider
+{
+    public required string Id { get; init; }
+    public required string DisplayName { get; init; }
+    public required Func<string, VaultSnapshot, IEnumerable<PluginSearchResult>> Search { get; init; }
+}
+
 public interface IVaultEventBus
 {
     event Action<VaultSnapshot>? VaultChanged;
@@ -97,6 +128,8 @@ public interface IPluginHost
     void RegisterCommand(PluginCommand command);
     void RegisterItemAction(PluginItemAction action);
     IReadOnlyList<PluginItemAction> GetItemActions(string targetKind);
+    void RegisterSearchProvider(PluginSearchProvider provider);
+    IReadOnlyList<PluginSearchResult> SearchAll(string query);
 
     void RegisterService<TService>(TService instance) where TService : class;
     TService? GetService<TService>() where TService : class;

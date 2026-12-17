@@ -4,6 +4,17 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.13] — 2026-12-17
+
+### Changed
+- **Contextual Save Buttons Across PARA & GTD Inbox**: Save buttons (**💾 Save Details**, **💾 Save Notes**, **💾 Save Markdown**, **💾 Save Note** on existing notes, and **💾 Save Changes (Keep in Inbox)**) are now hidden when content matches what is already saved, appearing only when there are unsaved changes or new unsaved content.
+
+### Added
+- **Plugin-Aware Global Full-Text Search (`Ctrl+F` / `🔍 Search`) & PARA Filter**:
+  - Added `PluginSearchProvider`, `PluginSearchResult`, `RegisterSearchProvider`, and `SearchAll` to `IPluginHost` / `PluginHost` so only currently enabled plugins contribute search results.
+  - Added search providers in **GTD** (Inbox, Tasks, Details, Links), **PARA** (Projects, Areas, Resources, Archives, Overview/Outcome/Status, and attached `.md` notes), **Bookmarks**, **App Launcher**, and **MindMapper**.
+  - Added **`🔍 Search` (`Ctrl+F`)** in the top bar with category filter pills, matched text snippets, and click-to-navigate; also added a `Filter items or text...` box in **PARA Explorer** and included task `Details` in **TaskListView** filtering.
+
 ## [1.0.12] — 2026-12-17
 
 ### Added

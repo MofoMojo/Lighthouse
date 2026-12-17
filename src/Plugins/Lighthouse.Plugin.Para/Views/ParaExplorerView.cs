@@ -53,6 +53,7 @@ public sealed class ParaExplorerView : UserControl
     private readonly StackPanel _tabsPanel;
     private readonly TextBox _newTitleBox;
     private readonly DatePicker _newDuePicker;
+    private readonly TextBox _filterBox;
     private readonly StackPanel _cardsPanel;
     private readonly Border _detailHost;
 
@@ -67,12 +68,17 @@ public sealed class ParaExplorerView : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
+        _filterBox = UiKit.StyledTextBox("Filter items or text...", 190);
+        _filterBox.TextChanged += (_, _) => Render(_host.Vault.CurrentSnapshot);
         var openVaultBtn = UiKit.SecondaryButton("Open Vault in VS Code", (_, _) =>
-            _host.OpenInVsCode(_host.Vault.ActiveVault.RootPath));
+            _host.OpenInVsCode(_host.Vault.ActiveVault.RootPath), new Thickness(8, 0, 0, 0));
+        var headerRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        headerRight.Children.Add(_filterBox);
+        headerRight.Children.Add(openVaultBtn);
         var header = UiKit.PageHeader(
             "PARA Explorer",
             "Organize by actionability: Projects (finish line) · Areas (ongoing) · Resources (reference) · Archives (inactive).",
-            openVaultBtn);
+            headerRight);
         Grid.SetRow(header, 0);
         root.Children.Add(header);
 
@@ -250,6 +256,22 @@ public sealed class ParaExplorerView : UserControl
             items = _resourceTopicFilter == string.Empty
                 ? items.Where(r => string.IsNullOrWhiteSpace(r.TopicPath)).ToList()
                 : items.Where(r => string.Equals(r.TopicPath, _resourceTopicFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        var filterQ = _filterBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(filterQ))
+        {
+            items = items.Where(i =>
+                i.Title.Contains(filterQ, StringComparison.OrdinalIgnoreCase) ||
+                i.Overview.Contains(filterQ, StringComparison.OrdinalIgnoreCase) ||
+                i.Outcome.Contains(filterQ, StringComparison.OrdinalIgnoreCase) ||
+                i.StatusNotes.Contains(filterQ, StringComparison.OrdinalIgnoreCase) ||
+                (i.TopicPath?.Contains(filterQ, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (i.AreaSlug?.Contains(filterQ, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                i.Tasks.Any(t => t.Title.Contains(filterQ, StringComparison.OrdinalIgnoreCase)) ||
+                (File.Exists(i.FilePath) && File.ReadAllText(i.FilePath).Contains(filterQ, StringComparison.OrdinalIgnoreCase)) ||
+                i.AttachmentPaths.Any(a => a.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && File.Exists(a) && File.ReadAllText(a).Contains(filterQ, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
         }
 
         items = ApplyParaSort(items, _listSortBy, _listSortAsc).ToList();
@@ -479,9 +501,10 @@ public sealed class ParaExplorerView : UserControl
 
         if (_editRawMarkdown)
         {
+            var rawOriginal = File.Exists(item.FilePath) ? File.ReadAllText(item.FilePath) : string.Empty;
             var editor = new TextBox
             {
-                Text = File.Exists(item.FilePath) ? File.ReadAllText(item.FilePath) : string.Empty,
+                Text = rawOriginal,
                 AcceptsReturn = true,
                 AcceptsTab = true,
                 FontFamily = new System.Windows.Media.FontFamily("Consolas"),
@@ -496,11 +519,19 @@ public sealed class ParaExplorerView : UserControl
             editor.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
             sp.Children.Add(editor);
 
-            sp.Children.Add(UiKit.PrimaryButton("💾 Save Markdown", (_, _) =>
+            var saveMdBtn = UiKit.PrimaryButton("💾 Save Markdown", (_, _) =>
             {
                 _host.Vault.SaveMarkdownFile(item.FilePath, editor.Text);
                 _host.ShowToast("Saved " + Path.GetFileName(item.FilePath));
-            }, new Thickness(0, 10, 0, 0)));
+            }, new Thickness(0, 10, 0, 0));
+            saveMdBtn.Visibility = Visibility.Collapsed;
+            editor.TextChanged += (_, _) =>
+            {
+                saveMdBtn.Visibility = string.Equals(editor.Text, rawOriginal, StringComparison.Ordinal)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            };
+            sp.Children.Add(saveMdBtn);
 
             _detailHost.Child = sp;
             return;
@@ -710,9 +741,7 @@ public sealed class ParaExplorerView : UserControl
             {
                 if (saveBtn == null) return;
                 var changed = HasDetailChanges();
-                saveBtn.IsEnabled = changed;
-                saveBtn.Opacity = changed ? 1.0 : 0.42;
-                saveBtn.ToolTip = changed ? "Save unsaved changes" : "All details are up-to-date";
+                saveRow.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
             }
 
             void CaptureDraft()
@@ -870,9 +899,7 @@ public sealed class ParaExplorerView : UserControl
             {
                 if (saveResBtn == null) return;
                 var changed = !string.Equals(notesBox.Text.Trim(), bodyContent.Trim(), StringComparison.Ordinal);
-                saveResBtn.IsEnabled = changed;
-                saveResBtn.Opacity = changed ? 1.0 : 0.42;
-                saveResBtn.ToolTip = changed ? "Save unsaved notes" : "Notes are up-to-date";
+                saveResBtn.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
             }
 
             notesBox.TextChanged += (_, _) =>
@@ -1134,8 +1161,9 @@ public sealed class ParaExplorerView : UserControl
         bodyBox.MinHeight = 140;
         bodyBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         bodyBox.VerticalContentAlignment = VerticalAlignment.Top;
-        if (!isNew && File.Exists(existingNotePath))
-            bodyBox.Text = File.ReadAllText(existingNotePath);
+        var originalNoteBody = (!isNew && File.Exists(existingNotePath)) ? File.ReadAllText(existingNotePath) : string.Empty;
+        if (!isNew)
+            bodyBox.Text = originalNoteBody;
 
         var (fBody, _) = MarkdownRenderer.CreateToggleableField(
             "Markdown Content",
@@ -1169,8 +1197,8 @@ public sealed class ParaExplorerView : UserControl
         }
 
         var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        rightBtns.Children.Add(UiKit.SecondaryButton("Cancel", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
-        rightBtns.Children.Add(UiKit.PrimaryButton(isNew ? "💾 Add Note" : "💾 Save Note", (_, _) =>
+        rightBtns.Children.Add(UiKit.SecondaryButton(isNew ? "Cancel" : "Close", (_, _) => dlg?.Close(), new Thickness(0, 0, 8, 0)));
+        var saveNoteBtn = UiKit.PrimaryButton(isNew ? "💾 Add Note" : "💾 Save Note", (_, _) =>
         {
             if (isNew)
             {
@@ -1206,7 +1234,18 @@ public sealed class ParaExplorerView : UserControl
                 _host.ShowToast($"Saved note: {titleBox.Text}");
             }
             dlg?.Close();
-        }));
+        });
+        if (!isNew)
+        {
+            saveNoteBtn.Visibility = Visibility.Collapsed;
+            bodyBox.TextChanged += (_, _) =>
+            {
+                saveNoteBtn.Visibility = string.Equals(bodyBox.Text, originalNoteBody, StringComparison.Ordinal)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            };
+        }
+        rightBtns.Children.Add(saveNoteBtn);
         row.Children.Add(rightBtns);
         Grid.SetRow(row, 2);
         sp.Children.Add(row);

@@ -82,5 +82,43 @@ public sealed class MindMapperPlugin : ILighthousePlugin
             Category = "Tools",
             Execute = () => host.NavigateTo("tools.mindmapper")
         });
+
+        host.RegisterSearchProvider(new PluginSearchProvider
+        {
+            Id = "mindmapper.search",
+            DisplayName = "MindMapper",
+            Search = (query, snap) =>
+            {
+                var results = new List<PluginSearchResult>();
+                foreach (var path in snap.MindMapFiles)
+                {
+                    var fileName = Path.GetFileNameWithoutExtension(path);
+                    var nameMatch = fileName.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    string? snippet = null;
+                    if (!nameMatch && File.Exists(path))
+                    {
+                        try
+                        {
+                            snippet = PluginSearchResult.BuildSnippet(File.ReadAllText(path), query);
+                        }
+                        catch { /* ignore */ }
+                    }
+                    if (!nameMatch && snippet == null) continue;
+
+                    var mapPath = path;
+                    results.Add(new PluginSearchResult
+                    {
+                        Title = fileName,
+                        Category = "Mind Map",
+                        Icon = "🧠",
+                        Subtitle = "Mind Map · " + (Path.GetFileName(Path.GetDirectoryName(path)) ?? ""),
+                        Snippet = snippet,
+                        Score = nameMatch ? 80 : 50,
+                        Navigate = () => host.OpenFile(mapPath)
+                    });
+                }
+                return results;
+            }
+        });
     }
 }

@@ -15,6 +15,7 @@ public sealed class PluginHost : IPluginHost
     private readonly List<(string? PluginId, PluginFileHandler Item)> _fileHandlers = new();
     private readonly List<(string? PluginId, PluginCommand Item)> _commands = new();
     private readonly List<(string? PluginId, PluginItemAction Item)> _itemActions = new();
+    private readonly List<(string? PluginId, PluginSearchProvider Item)> _searchProviders = new();
     private readonly Dictionary<Type, object> _services = new();
     private string? _initializingPluginId;
 
@@ -35,6 +36,9 @@ public sealed class PluginHost : IPluginHost
 
     public IReadOnlyList<PluginItemAction> ItemActions =>
         _itemActions.Where(x => IsOwnerEnabled(x.PluginId)).Select(x => x.Item).ToList();
+
+    public IReadOnlyList<PluginSearchProvider> SearchProviders =>
+        _searchProviders.Where(x => IsOwnerEnabled(x.PluginId)).Select(x => x.Item).ToList();
 
     public string ExternalPluginsDirectory => Path.Combine(AppContext.BaseDirectory, "plugins");
 
@@ -104,6 +108,33 @@ public sealed class PluginHost : IPluginHost
 
     public IReadOnlyList<PluginItemAction> GetItemActions(string targetKind) =>
         ItemActions.Where(a => a.TargetKind.Equals(targetKind, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    public void RegisterSearchProvider(PluginSearchProvider provider) =>
+        _searchProviders.Add((_initializingPluginId, provider));
+
+    public IReadOnlyList<PluginSearchResult> SearchAll(string query)
+    {
+        var q = (query ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(q)) return Array.Empty<PluginSearchResult>();
+
+        var snap = Vault.CurrentSnapshot;
+        var results = new List<PluginSearchResult>();
+        foreach (var provider in SearchProviders)
+        {
+            try
+            {
+                results.AddRange(provider.Search(q, snap));
+            }
+            catch
+            {
+                // Keep search resilient if a single plugin provider throws
+            }
+        }
+        return results
+            .OrderByDescending(r => r.Score)
+            .ThenBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     public void RegisterService<TService>(TService instance) where TService : class =>
         _services[typeof(TService)] = instance;

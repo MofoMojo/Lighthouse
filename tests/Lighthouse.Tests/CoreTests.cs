@@ -513,6 +513,15 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void PluginSearchResult_BuildSnippet_ExtractsMatchedExcerpt()
+    {
+        var text = "First paragraph.\nSecond line mentions Message Center notification deadlines in detail.\nThird line.";
+        var snip = PluginSearchResult.BuildSnippet(text, "Message Center", radius: 15);
+        Assert.NotNull(snip);
+        Assert.Contains("Message Center", snip);
+    }
+
+    [Fact]
     public void InboxAndTask_DetailsAndDraftMetadata_PersistCleanly()
     {
         var settingsPath = Path.Combine(_tempRoot, "settings-details.json");
