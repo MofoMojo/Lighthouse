@@ -5,7 +5,7 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Project `README.md`**: Added a top-level README covering what Lighthouse is, its feature set, vault/project layout, and how to build, run, test, and publish it.
+- **Project `README.md`**: Reworked the README to explain the app's day-to-day use, vault layout, and built-in plugins, with clearer run, test, and release instructions.
 
 ## [1.0.14] — 2026-12-17
 
