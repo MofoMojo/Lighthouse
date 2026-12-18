@@ -5,7 +5,7 @@ All notable changes to **Lighthouse** are documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Project `README.md`**: Reworked the README to explain the app's day-to-day use, vault layout, and built-in plugins, with clearer run, test, and release instructions.
+- **Project `README.md`**: Reworked the README to explain the app, vault layout, and plugins; added the latest-release link and notes on the prebuilt Windows downloads.
 
 ## [1.0.14] — 2026-12-17
 

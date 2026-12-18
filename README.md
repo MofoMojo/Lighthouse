@@ -68,6 +68,18 @@ Recognized details include a GTD context (`@computer`), a due date (`due:2026-12
 
 For more on the folder and file conventions, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). [docs/GTD-and-PARA.md](docs/GTD-and-PARA.md) explains the two organizing methods.
 
+## Download Lighthouse
+
+You don't need to build Lighthouse yourself to use it. The [GitHub Releases page](https://github.com/MofoMojo/Lighthouse/releases/latest) has the latest version and its prebuilt Windows downloads. As of this README's current release, that's **v1.0.14**.
+
+Choose the download that suits you:
+
+- **Setup.exe** installs Lighthouse on your PC.
+- **portable-win-x64.zip** is a self-contained copy you can unzip and run without installing .NET separately.
+- **slim-win-x64.zip** is a smaller download, but requires the .NET 8 Desktop Runtime to be installed.
+
+The release page also lists older versions. Use the source instructions below only if you want to build Lighthouse yourself.
+
 ## Run Lighthouse
 
 Lighthouse is a WPF desktop application for Windows and targets .NET 8.
