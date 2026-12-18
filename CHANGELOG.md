@@ -4,6 +4,9 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Project `README.md`**: Added a top-level README covering what Lighthouse is, its feature set, vault/project layout, and how to build, run, test, and publish it.
+
 ## [1.0.14] — 2026-12-17
 
 ### Fixed
