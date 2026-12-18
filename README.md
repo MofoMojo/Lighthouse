@@ -70,7 +70,7 @@ For more on the folder and file conventions, see [docs/ARCHITECTURE.md](docs/ARC
 
 ## Download Lighthouse
 
-You don't need to build Lighthouse yourself to use it. The [GitHub Releases page](https://github.com/MofoMojo/Lighthouse/releases/latest) has the latest version and its prebuilt Windows downloads. As of this README's current release, that's **v1.0.14**.
+You don't need to build Lighthouse yourself to use it. The [GitHub Releases page](https://github.com/MofoMojo/Lighthouse/releases/latest) has the latest version and ready-to-use Windows downloads. The latest published version is **v1.0.14**.
 
 Choose the download that suits you:
 
