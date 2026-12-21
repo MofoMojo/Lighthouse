@@ -422,6 +422,22 @@ public static partial class MarkdownParser
         return links;
     }
 
+    /// <summary>
+    /// Replaces the label of the first `[label](target)` link matching <paramref name="target"/> on a single line,
+    /// leaving the target untouched. Returns the original line unchanged if no matching link is found.
+    /// </summary>
+    public static string ReplaceLinkLabelInLine(string line, string target, string newLabel)
+    {
+        var replacedOnce = false;
+        return MarkdownLinkRegex().Replace(line, m =>
+        {
+            if (replacedOnce || !string.Equals(m.Groups[2].Value.Trim(), target, StringComparison.OrdinalIgnoreCase))
+                return m.Value;
+            replacedOnce = true;
+            return $"[{newLabel}]({m.Groups[2].Value})";
+        });
+    }
+
     public static (string Label, string Target) NormalizeLinkInput(string rawTarget, string? rawLabel = null)
     {
         var t = (rawTarget ?? string.Empty).Trim();

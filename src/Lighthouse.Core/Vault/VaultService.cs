@@ -1072,6 +1072,54 @@ public sealed class VaultService : IDisposable
         RefreshIndex();
     }
 
+    /// <summary>
+    /// Renames the display label of a tracked note link (e.g. under "## Notes & Links") without moving its target file.
+    /// Returns true if a matching link line was found and updated.
+    /// </summary>
+    public bool RenameNoteLink(string parentFilePath, string linkTarget, string newLabel)
+    {
+        if (!File.Exists(parentFilePath)) return false;
+        var changed = false;
+        WithSuppressedWatcher(() =>
+        {
+            var lines = File.ReadAllLines(parentFilePath);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var updated = MarkdownParser.ReplaceLinkLabelInLine(lines[i], linkTarget, newLabel);
+                if (!string.Equals(updated, lines[i], StringComparison.Ordinal))
+                {
+                    lines[i] = updated;
+                    changed = true;
+                    break;
+                }
+            }
+            if (changed)
+                File.WriteAllLines(parentFilePath, lines);
+        });
+        if (changed) RefreshIndex();
+        return changed;
+    }
+
+    /// <summary>
+    /// Renames a standalone note Markdown file on disk to match a new title, avoiding filename collisions.
+    /// Used for note attachments that aren't tracked via a "Notes & Links" entry (their display label comes from the filename).
+    /// </summary>
+    public string RenameNoteFile(string filePath, string newTitle)
+    {
+        var slug = MarkdownParser.Slugify(newTitle);
+        if (string.IsNullOrWhiteSpace(slug)) slug = "note";
+        var dir = Path.GetDirectoryName(filePath)!;
+        var newPath = Path.Combine(dir, $"{slug}.md");
+        if (string.Equals(newPath, filePath, StringComparison.OrdinalIgnoreCase))
+            return filePath;
+        if (File.Exists(newPath))
+            newPath = Path.Combine(dir, $"{slug}-{DateTime.Now:yyyyMMddHHmmss}.md");
+
+        WithSuppressedWatcher(() => File.Move(filePath, newPath));
+        RefreshIndex();
+        return newPath;
+    }
+
     public void SaveMarkdownFile(string filePath, string content)
     {
         BeginUndoCapture($"Save {Path.GetFileName(filePath)}", filePath);

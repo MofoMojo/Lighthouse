@@ -4,8 +4,12 @@ All notable changes to **Lighthouse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.15] — 2026-12-21
+
 ### Added
 - **Project `README.md`**: Reworked the README to explain the app, vault layout, and plugins; added the latest-release link and notes on the prebuilt Windows downloads.
+- **PARA Explorer Projects Grouped by Area**: The **Projects** list now groups cards under a top-level **🌱 Area** heading (with a **No Area** group for unassigned projects), sorted alphabetically with "No Area" last; group headings are clickable and jump to that Area. Added an **Area filter pill bar** (**All Areas**, each Area with a project count, and **No Area**) above the Projects list, mirroring the existing Resources topic filter.
+- **Rename Notes on Projects & Areas**: The **Note Title** field in the Note editor (`ShowMarkdownNoteDialog`) is no longer read-only. Renaming a tracked note (one linked under a Project/Area's `## Notes & Links`) updates its link label via the new `VaultService.RenameNoteLink`, while renaming an untracked note attachment renames its underlying `.md` file via the new `VaultService.RenameNoteFile`.
 
 ## [1.0.14] — 2026-12-17
 

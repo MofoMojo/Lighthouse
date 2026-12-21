@@ -16,6 +16,7 @@ public sealed class ParaExplorerView : UserControl
     private ParaItem? _selected;
     private bool _editRawMarkdown;
     private string? _resourceTopicFilter; // null = All, "" = Root, or "Topic/Sub"
+    private string? _projectAreaFilter; // null = All Areas, "" = No Area, or an Area slug
     private string _listSortBy = "title";
     private bool _listSortAsc = true;
     private string _taskSortBy = "default";
@@ -262,6 +263,19 @@ public sealed class ParaExplorerView : UserControl
                 : items.Where(r => string.Equals(r.TopicPath, _resourceTopicFilter, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
+        var projectAreas = _activeCategory == ParaCategory.Projects
+            ? snap.Areas.Where(a => snap.Projects.Any(p => string.Equals(p.AreaSlug, a.Slug, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(a => a.Title, StringComparer.OrdinalIgnoreCase).ToList()
+            : new List<ParaItem>();
+        var noAreaProjectCount = snap.Projects.Count(p => string.IsNullOrWhiteSpace(p.AreaSlug));
+
+        if (_activeCategory == ParaCategory.Projects && _projectAreaFilter != null)
+        {
+            items = _projectAreaFilter == string.Empty
+                ? items.Where(p => string.IsNullOrWhiteSpace(p.AreaSlug)).ToList()
+                : items.Where(p => string.Equals(p.AreaSlug, _projectAreaFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
         var filterQ = _filterBox.Text.Trim();
         if (!string.IsNullOrWhiteSpace(filterQ))
         {
@@ -318,75 +332,138 @@ public sealed class ParaExplorerView : UserControl
                 AddTopicPill("📁 " + tp, tp);
             _cardsPanel.Children.Add(topicBar);
         }
+        if (_activeCategory == ParaCategory.Projects && projectAreas.Count > 0)
+        {
+            var areaBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            void AddAreaPill(string lbl, string? filterVal)
+            {
+                var active = _projectAreaFilter == filterVal;
+                var b = active
+                    ? UiKit.PrimaryButton(lbl, (_, _) => { if (!ConfirmDiscardPendingChanges()) return; _projectAreaFilter = filterVal; Render(snap); }, new Thickness(0, 0, 5, 5))
+                    : UiKit.SecondaryButton(lbl, (_, _) => { if (!ConfirmDiscardPendingChanges()) return; _projectAreaFilter = filterVal; Render(snap); }, new Thickness(0, 0, 5, 5));
+                b.Padding = new Thickness(8, 3, 8, 3);
+                b.FontSize = 11.5;
+                areaBar.Children.Add(b);
+            }
+            AddAreaPill($"All Areas ({snap.Projects.Count})", null);
+            foreach (var area in projectAreas)
+            {
+                var count = snap.Projects.Count(p => string.Equals(p.AreaSlug, area.Slug, StringComparison.OrdinalIgnoreCase));
+                AddAreaPill($"🌱 {area.Title} ({count})", area.Slug);
+            }
+            if (noAreaProjectCount > 0)
+                AddAreaPill($"No Area ({noAreaProjectCount})", "");
+            _cardsPanel.Children.Add(areaBar);
+        }
+        Border BuildItemCard(ParaItem item)
+        {
+            var isSelected = _selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase);
+            var sp = new StackPanel { Cursor = System.Windows.Input.Cursors.Hand };
+            var titleTb = new TextBlock { Text = item.Title, FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            titleTb.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            sp.Children.Add(titleTb);
+
+            var pills = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            if (item.NeedsNextAction)
+                pills.Children.Add(UiKit.Pill("⚠ Needs Next Action", "#FEE2E2", "#991B1B"));
+            if (item.DueDate.HasValue)
+                pills.Children.Add(UiKit.Pill("📅 " + item.DueDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#334155"));
+            else if (item.Category == ParaCategory.Projects)
+                pills.Children.Add(UiKit.Pill("📅 Ongoing", "#F1F5F9", "#475569"));
+            if (item.CreatedDate.HasValue)
+                pills.Children.Add(UiKit.Pill("🗓 Created " + item.CreatedDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#64748B"));
+            if (!string.IsNullOrWhiteSpace(item.AreaSlug))
+                pills.Children.Add(UiKit.Pill("🧭 " + AreaTitleFor(snap, item.AreaSlug), "#E0E7FF", "#3730A3"));
+            if (!string.IsNullOrWhiteSpace(item.TopicPath))
+                pills.Children.Add(UiKit.Pill("📁 " + item.TopicPath, "#FEF3C7", "#92400E"));
+            if (item.Category == ParaCategory.Projects)
+            {
+                pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
+            }
+            else if (item.Category == ParaCategory.Areas)
+            {
+                var projCount = snap.Projects.Count(p => string.Equals(p.AreaSlug, item.Slug, StringComparison.OrdinalIgnoreCase));
+                pills.Children.Add(UiKit.Pill($"📁 {projCount} project(s)", "#E0E7FF", "#3730A3"));
+                if (item.Tasks.Count > 0)
+                    pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
+            }
+            if (item.MindMapPaths.Count > 0)
+                pills.Children.Add(UiKit.Pill($"🧠 {item.MindMapPaths.Count} map(s)", "#EDE9FE", "#5B21B6"));
+            if (item.AttachmentPaths.Count > 0)
+                pills.Children.Add(UiKit.Pill($"📎 {item.AttachmentPaths.Count}", "#DBEAFE", "#1D4ED8"));
+            if (item.ArchivedFrom.HasValue)
+                pills.Children.Add(UiKit.Pill("From " + item.ArchivedFrom.Value, "#F1F5F9", "#475569"));
+            sp.Children.Add(pills);
+
+            var card = UiKit.Card(sp, new Thickness(12), new Thickness(0, 0, 0, 8));
+            if (isSelected)
+            {
+                card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+                card.BorderThickness = new Thickness(1.8);
+                card.Loaded += (_, _) => card.BringIntoView();
+            }
+            card.MouseLeftButtonUp += (_, _) =>
+            {
+                if (_selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!ConfirmDiscardPendingChanges()) return;
+                _selected = item;
+                _editRawMarkdown = false;
+                Render(snap);
+            };
+            return card;
+        }
+
         if (items.Count == 0)
         {
             var empty = new TextBlock { Text = $"No items in {_activeCategory} yet. Create one above!" };
             empty.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
             _cardsPanel.Children.Add(UiKit.Card(empty));
         }
+        else if (_activeCategory == ParaCategory.Projects)
+        {
+            // Group Projects under their Area as a top-level hierarchy so related work is easy to spot
+            var groups = items.GroupBy(i => i.AreaSlug ?? string.Empty)
+                .OrderBy(g => string.IsNullOrEmpty(g.Key) ? 1 : 0)
+                .ThenBy(g => AreaTitleFor(snap, g.Key), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var isFirstGroup = true;
+            foreach (var group in groups)
+            {
+                var areaSlug = group.Key;
+                var headerText = new TextBlock
+                {
+                    Text = (string.IsNullOrEmpty(areaSlug) ? "🗂 No Area" : "🌱 " + AreaTitleFor(snap, areaSlug)) + $" ({group.Count()})",
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(2, isFirstGroup ? 0 : 14, 0, 6)
+                };
+                headerText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+                if (!string.IsNullOrEmpty(areaSlug))
+                {
+                    headerText.Cursor = System.Windows.Input.Cursors.Hand;
+                    headerText.MouseLeftButtonUp += (_, _) => _host.NavigateTo("para.areas", areaSlug);
+                }
+                isFirstGroup = false;
+                _cardsPanel.Children.Add(headerText);
+
+                foreach (var item in group)
+                    _cardsPanel.Children.Add(BuildItemCard(item));
+            }
+        }
         else
         {
             foreach (var item in items)
-            {
-                var isSelected = _selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase);
-                var sp = new StackPanel { Cursor = System.Windows.Input.Cursors.Hand };
-                var titleTb = new TextBlock { Text = item.Title, FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-                titleTb.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-                sp.Children.Add(titleTb);
-
-                var pills = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-                if (item.NeedsNextAction)
-                    pills.Children.Add(UiKit.Pill("⚠ Needs Next Action", "#FEE2E2", "#991B1B"));
-                if (item.DueDate.HasValue)
-                    pills.Children.Add(UiKit.Pill("📅 " + item.DueDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#334155"));
-                else if (item.Category == ParaCategory.Projects)
-                    pills.Children.Add(UiKit.Pill("📅 Ongoing", "#F1F5F9", "#475569"));
-                if (item.CreatedDate.HasValue)
-                    pills.Children.Add(UiKit.Pill("🗓 Created " + item.CreatedDate.Value.ToString("yyyy-MM-dd"), "#F1F5F9", "#64748B"));
-                if (!string.IsNullOrWhiteSpace(item.AreaSlug))
-                    pills.Children.Add(UiKit.Pill("🧭 " + item.AreaSlug, "#E0E7FF", "#3730A3"));
-                if (!string.IsNullOrWhiteSpace(item.TopicPath))
-                    pills.Children.Add(UiKit.Pill("📁 " + item.TopicPath, "#FEF3C7", "#92400E"));
-                if (item.Category == ParaCategory.Projects)
-                {
-                    pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
-                }
-                else if (item.Category == ParaCategory.Areas)
-                {
-                    var projCount = snap.Projects.Count(p => string.Equals(p.AreaSlug, item.Slug, StringComparison.OrdinalIgnoreCase));
-                    pills.Children.Add(UiKit.Pill($"📁 {projCount} project(s)", "#E0E7FF", "#3730A3"));
-                    if (item.Tasks.Count > 0)
-                        pills.Children.Add(UiKit.Pill($"{item.CompletedTaskCount}/{item.Tasks.Count} done", "#DCFCE7", "#166534"));
-                }
-                if (item.MindMapPaths.Count > 0)
-                    pills.Children.Add(UiKit.Pill($"🧠 {item.MindMapPaths.Count} map(s)", "#EDE9FE", "#5B21B6"));
-                if (item.AttachmentPaths.Count > 0)
-                    pills.Children.Add(UiKit.Pill($"📎 {item.AttachmentPaths.Count}", "#DBEAFE", "#1D4ED8"));
-                if (item.ArchivedFrom.HasValue)
-                    pills.Children.Add(UiKit.Pill("From " + item.ArchivedFrom.Value, "#F1F5F9", "#475569"));
-                sp.Children.Add(pills);
-
-                var card = UiKit.Card(sp, new Thickness(12), new Thickness(0, 0, 0, 8));
-                if (isSelected)
-                {
-                    card.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
-                    card.BorderThickness = new Thickness(1.8);
-                    card.Loaded += (_, _) => card.BringIntoView();
-                }
-                card.MouseLeftButtonUp += (_, _) =>
-                {
-                    if (_selected != null && item.FilePath.Equals(_selected.FilePath, StringComparison.OrdinalIgnoreCase))
-                        return;
-                    if (!ConfirmDiscardPendingChanges()) return;
-                    _selected = item;
-                    _editRawMarkdown = false;
-                    Render(snap);
-                };
-                _cardsPanel.Children.Add(card);
-            }
+                _cardsPanel.Children.Add(BuildItemCard(item));
         }
 
         RenderDetail();
+    }
+
+    private static string AreaTitleFor(VaultSnapshot snap, string? areaSlug)
+    {
+        if (string.IsNullOrWhiteSpace(areaSlug)) return "No Area";
+        return snap.Areas.FirstOrDefault(a => string.Equals(a.Slug, areaSlug, StringComparison.OrdinalIgnoreCase))?.Title ?? areaSlug;
     }
 
     private void RenderDetail()
@@ -1073,7 +1150,8 @@ public sealed class ParaExplorerView : UserControl
                     if (File.Exists(fullNotePath))
                     {
                         var label = nl.Label;
-                        notesWrap.Children.Add(UiKit.SecondaryButton("📝 " + label, (_, _) => ShowMarkdownNoteDialog(item, fullNotePath, label), new Thickness(0, 0, 6, 6)));
+                        var linkTarget = nl.Target;
+                        notesWrap.Children.Add(UiKit.SecondaryButton("📝 " + label, (_, _) => ShowMarkdownNoteDialog(item, fullNotePath, label, linkTarget), new Thickness(0, 0, 6, 6)));
                     }
                 }
             }
@@ -1143,7 +1221,7 @@ public sealed class ParaExplorerView : UserControl
         _detailHost.Child = sp;
     }
 
-    private void ShowMarkdownNoteDialog(ParaItem parentItem, string? existingNotePath = null, string? initialTitle = null)
+    private void ShowMarkdownNoteDialog(ParaItem parentItem, string? existingNotePath = null, string? initialTitle = null, string? noteLinkTarget = null)
     {
         Window? dlg = null;
         var sp = new Grid();
@@ -1151,13 +1229,11 @@ public sealed class ParaExplorerView : UserControl
         sp.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sp.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var isNew = string.IsNullOrWhiteSpace(existingNotePath);
+        var originalTitle = isNew ? string.Empty : (initialTitle ?? Path.GetFileNameWithoutExtension(existingNotePath!));
 
         var titleBox = UiKit.StyledTextBox("e.g. Architecture Notes, PG Escalation Path, Meeting Summary...", 240);
         if (!isNew)
-        {
-            titleBox.Text = initialTitle ?? Path.GetFileNameWithoutExtension(existingNotePath!);
-            titleBox.IsReadOnly = true;
-        }
+            titleBox.Text = originalTitle;
         var fTitle = UiKit.LabeledField("Note Title", titleBox);
         fTitle.Margin = new Thickness(0, 0, 0, 10);
         Grid.SetRow(fTitle, 0);
@@ -1238,20 +1314,31 @@ public sealed class ParaExplorerView : UserControl
             }
             else if (existingNotePath != null)
             {
+                var newTitle = titleBox.Text.Trim();
+                if (string.IsNullOrWhiteSpace(newTitle)) newTitle = originalTitle;
+
                 _host.Vault.SaveMarkdownFile(existingNotePath, bodyBox.Text);
-                _host.ShowToast($"Saved note: {titleBox.Text}");
+                if (!string.Equals(newTitle, originalTitle, StringComparison.Ordinal))
+                {
+                    if (!string.IsNullOrWhiteSpace(noteLinkTarget))
+                        _host.Vault.RenameNoteLink(parentItem.FilePath, noteLinkTarget, newTitle);
+                    else
+                        _host.Vault.RenameNoteFile(existingNotePath, newTitle);
+                }
+                _host.ShowToast($"Saved note: {newTitle}");
             }
             dlg?.Close();
         });
         if (!isNew)
         {
             saveNoteBtn.Visibility = Visibility.Collapsed;
-            bodyBox.TextChanged += (_, _) =>
-            {
-                saveNoteBtn.Visibility = string.Equals(bodyBox.Text, originalNoteBody, StringComparison.Ordinal)
+            void UpdateSaveVisibility() =>
+                saveNoteBtn.Visibility = string.Equals(bodyBox.Text, originalNoteBody, StringComparison.Ordinal) &&
+                                          string.Equals(titleBox.Text.Trim(), originalTitle, StringComparison.Ordinal)
                     ? Visibility.Collapsed
                     : Visibility.Visible;
-            };
+            bodyBox.TextChanged += (_, _) => UpdateSaveVisibility();
+            titleBox.TextChanged += (_, _) => UpdateSaveVisibility();
         }
         rightBtns.Children.Add(saveNoteBtn);
         row.Children.Add(rightBtns);
